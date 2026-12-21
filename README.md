@@ -1,1 +1,24 @@
-RetroArch Sync — Android TV-застосунок для запуску RetroArch і синхронізації конфігурації через SMB.
+# RetroArch Sync
+
+Android TV app for Homatics Box R 4K Plus to launch RetroArch and manage configuration sync over SMB.
+
+## Current features
+
+- Launch RetroArch normally or with a test configuration fetched from SMB.
+- Select the RetroArch config directory through Android's system folder picker.
+- Edit and test SMB connection settings in the app.
+- Copy ROMs and RetroArch assets are planned UI actions and are not implemented yet.
+
+## Build
+
+Requires the .NET 10 Android workload, Android SDK, and a supported JDK.
+
+```powershell
+dotnet publish .\RetroArchSync.csproj -f net10.0-android -c Release -p:RuntimeIdentifier=android-arm
+```
+
+The APK is produced under `bin/Release/net10.0-android/android-arm/`.
+
+## Local secrets and generated files
+
+Do not commit signing keystores, local credentials, build outputs, or device screenshots. Configure SMB credentials on the device.
