@@ -1,7 +1,13 @@
 using Android.App;
+using Android.Content;
+using Android.Graphics.Drawables;
 using Android.OS;
+using Android.Text;
 using Android.Views;
 using Android.Widget;
+using SMBLibrary;
+using SMBLibrary.Client;
+using System.Net;
 
 namespace RetroArchSync;
 
@@ -9,12 +15,370 @@ namespace RetroArchSync;
 [IntentFilter(new[] { Intent.ActionMain }, Categories = new[] { "android.intent.category.LEANBACK_LAUNCHER" })]
 public class MainActivity : Activity
 {
+    const int ConfigFolderRequest = 43;
+    const string ConfigPath = "/storage/emulated/0/RetroArch/config/RetroArch-master.cfg";
+    const string DefaultHost = "";
+    const string DefaultShare = "";
+    const string DefaultUsername = "";
+    const string DefaultPassword = "";
+    EditText host = null!, share = null!, username = null!, password = null!, remotePath = null!;
+    TextView status = null!;
+    FrameLayout testButton = null!, saveButton = null!;
+    View? preferredFocus;
+    readonly List<(FrameLayout Button, PixelFocusFrame Frame)> mainControls = new();
+    int activeControl;
+    Android.Media.ToneGenerator? tone;
+    bool settingsVisible;
+
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
         ActionBar?.Hide();
-        var title = new TextView(this) { Text = "RetroArch Sync", TextSize = 28 };
-        title.Gravity = GravityFlags.Center;
-        SetContentView(title);
+        Window?.SetFlags(WindowManagerFlags.KeepScreenOn, WindowManagerFlags.KeepScreenOn);
+        try { tone = new Android.Media.ToneGenerator(Android.Media.Stream.Music, 48); } catch { }
+        BuildHome();
+    }
+
+    protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+    {
+        base.OnActivityResult(requestCode, resultCode, data);
+        if (requestCode != ConfigFolderRequest) return;
+        if (resultCode != Result.Ok || data?.Data == null) return;
+        try
+        {
+            var flags = data.Flags & (ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission);
+            ContentResolver!.TakePersistableUriPermission(data.Data, flags);
+            GetSharedPreferences("settings", FileCreationMode.Private)!.Edit()!
+                .PutString("configFolderUri", data.Data.ToString())
+                .Apply();
+            _ = SyncAndLaunch();
+        }
+        catch (Exception ex)
+        {
+            Toast.MakeText(this, "Не вдалося зберегти доступ до папки: " + ex.Message, ToastLength.Long)?.Show();
+        }
+    }
+
+    public override void OnWindowFocusChanged(bool hasWindowFocus)
+    {
+        base.OnWindowFocusChanged(hasWindowFocus);
+        if (hasWindowFocus && preferredFocus != null)
+            preferredFocus.PostDelayed(() => preferredFocus?.RequestFocus(), 250);
+    }
+
+    protected override void OnResume()
+    {
+        base.OnResume();
+        preferredFocus?.PostDelayed(() => preferredFocus?.RequestFocus(), 500);
+    }
+
+    public override bool DispatchKeyEvent(KeyEvent? e)
+    {
+        if (!settingsVisible && mainControls.Count == 5 && e?.Action == KeyEventActions.Down)
+        {
+            int next = activeControl;
+            switch (e.KeyCode)
+            {
+                case Keycode.DpadLeft: next = activeControl switch { 0 => 3, 1 => 0, 2 => 0, 3 => 2, _ => 3 }; break;
+                case Keycode.DpadRight: next = activeControl switch { 0 => 1, 1 => 0, 2 => 3, 3 => 2, _ => 2 }; break;
+                case Keycode.DpadUp: next = activeControl switch { 0 => 4, 1 => 4, 2 => 0, 3 => 1, _ => 2 }; break;
+                case Keycode.DpadDown: next = activeControl switch { 0 => 2, 1 => 3, 2 => 4, 3 => 4, _ => 0 }; break;
+                case Keycode.DpadCenter:
+                case Keycode.Enter:
+                case Keycode.NumpadEnter:
+                    mainControls[activeControl].Button.PerformClick();
+                    return true;
+                default: return base.DispatchKeyEvent(e);
+            }
+            SelectMainControl(next, true);
+            return true;
+        }
+        return base.DispatchKeyEvent(e);
+    }
+
+    protected override void OnDestroy()
+    {
+        tone?.Release();
+        tone = null;
+        base.OnDestroy();
+    }
+
+    void BuildHome()
+    {
+        settingsVisible = false;
+        mainControls.Clear();
+        var root = NewLayeredScreen(Resource.Drawable.home_background);
+        var brand = new ImageView(this) { ContentDescription = "RetroArch Sync" };
+        brand.SetImageResource(Resource.Drawable.brand_logo);
+        brand.SetScaleType(ImageView.ScaleType.FitCenter);
+        Place(root, brand, .035f, .105f, .39f, .14f);
+
+        AddDog(root, .78f, .015f, .19f, .235f, Resource.Drawable.duck_hound_reference);
+        var launch = AddImageAction(root, Resource.Drawable.btn_launch, "Запустити RetroArch", .045f, .265f, .445f, .205f,
+            () => LaunchRetroArch(false));
+        var config = AddImageAction(root, Resource.Drawable.btn_config, "Тестовий конфіг: синхронізувати й запустити", .51f, .265f, .445f, .205f,
+            () => _ = SyncAndLaunch());
+        var roms = AddImageAction(root, Resource.Drawable.btn_roms, "Копіювати ROM-и на приставку", .055f, .49f, .438f, .20f,
+            () => NotImplemented("Копіювання ROM-ів ще не під’єднано."));
+        var resources = AddImageAction(root, Resource.Drawable.btn_resources, "Ресурси RetroArch", .51f, .49f, .44f, .20f,
+            () => NotImplemented("Синхронізацію ресурсів ще не під’єднано."));
+        var smb = AddImageAction(root, Resource.Drawable.btn_smb, "Налаштування SMB", .30f, .715f, .40f, .115f,
+            () => BuildSmbSettings());
+        LinkFocus(launch, left: resources, right: config, up: smb, down: roms);
+        LinkFocus(config, left: launch, right: resources, up: smb, down: resources);
+        LinkFocus(roms, left: launch, right: resources, up: launch, down: smb);
+        LinkFocus(resources, left: roms, right: config, up: config, down: smb);
+        LinkFocus(smb, left: resources, right: roms, up: roms, down: launch);
+
+        var prefs = GetSharedPreferences("settings", FileCreationMode.Private)!;
+        var plaque = MakeStatusPlaque($"СЕРВЕР  {prefs.GetString("host", DefaultHost)}     •     РЕСУРС  {prefs.GetString("share", DefaultShare)}");
+        Place(root, plaque, .15f, .855f, .70f, .085f);
+        preferredFocus = launch;
+        SetContentView(root);
+        SelectMainControl(0, false);
+    }
+
+    FrameLayout NewLayeredScreen(int backgroundResource)
+    {
+        var root = new FrameLayout(this) { Focusable = false, FocusableInTouchMode = false, DescendantFocusability = DescendantFocusability.AfterDescendants };
+        var background = new ImageView(this) { ImportantForAccessibility = ImportantForAccessibility.No };
+        background.SetImageResource(backgroundResource);
+        background.SetScaleType(ImageView.ScaleType.FitXy);
+        root.AddView(background, new FrameLayout.LayoutParams(-1, -1));
+        root.LayoutChange += (_, e) =>
+        {
+            if (e.Right > e.Left && e.Bottom > e.Top)
+                background.LayoutParameters = new FrameLayout.LayoutParams(e.Right - e.Left, e.Bottom - e.Top);
+        };
+        return root;
+    }
+
+    void AddDog(FrameLayout root, float x, float y, float width, float height, int asset = Resource.Drawable.duck_hound_reference)
+    {
+        var dog = new ImageView(this) { ContentDescription = "Піксельна собака з качкою" };
+        dog.SetImageResource(asset);
+        dog.SetScaleType(ImageView.ScaleType.FitCenter);
+        Place(root, dog, x, y, width, height);
+    }
+
+    void BuildSmbSettings(string? message = null)
+    {
+        settingsVisible = true;
+        var prefs = GetSharedPreferences("settings", FileCreationMode.Private)!;
+        var root = NewLayeredScreen(Resource.Drawable.home_background);
+        AddDog(root, .80f, .015f, .16f, .20f);
+
+        var panel = new LinearLayout(this) { Orientation = Orientation.Vertical };
+        panel.SetPadding(Dp(22), Dp(16), Dp(22), Dp(14));
+        panel.Background = PixelPanel(Android.Graphics.Color.Rgb(8, 22, 54), Android.Graphics.Color.Rgb(99, 147, 235));
+        var title = new TextView(this) { Text = "НАЛАШТУВАННЯ SMB", TextSize = 22 };
+        title.SetTextColor(Android.Graphics.Color.White);
+        title.SetTypeface(Android.Graphics.Typeface.Create("monospace", Android.Graphics.TypefaceStyle.Bold), Android.Graphics.TypefaceStyle.Bold);
+        panel.AddView(title, new LinearLayout.LayoutParams(-1, Dp(38)));
+
+        host = AddField(panel, "IP СЕРВЕРА", prefs.GetString("host", DefaultHost)!, InputTypes.ClassText);
+        share = AddField(panel, "SMB-РЕСУРС", prefs.GetString("share", DefaultShare)!, InputTypes.ClassText);
+        username = AddField(panel, "КОРИСТУВАЧ", prefs.GetString("username", DefaultUsername)!, InputTypes.ClassText);
+        password = AddField(panel, "ПАРОЛЬ", prefs.GetString("password", DefaultPassword)!, InputTypes.ClassText | InputTypes.TextVariationPassword);
+        remotePath = AddField(panel, "ФАЙЛ ТЕСТОВОГО КОНФІГУ", prefs.GetString("path", "Configs/RetroArch-master.cfg")!, InputTypes.ClassText);
+        var port = new TextView(this) { Text = "ПОРТ SMB: 445", TextSize = 13 };
+        port.SetTextColor(Muted);
+        panel.AddView(port, new LinearLayout.LayoutParams(-1, Dp(25)));
+        Place(root, panel, .09f, .205f, .82f, .545f);
+
+        var back = new FrameLayout(this) { Focusable = true, Clickable = true, ContentDescription = "Назад" };
+        var backImage = new ImageView(this); backImage.SetImageResource(Resource.Drawable.btn_back); backImage.SetScaleType(ImageView.ScaleType.FitXy);
+        back.AddView(backImage, new FrameLayout.LayoutParams(-1, -1));
+        SetFocusFrame(back);
+        back.Click += (_, _) => { PlayTone(Android.Media.Tone.PropBeep2, 65); SaveSettings(false); BuildHome(); };
+        Place(root, back, .035f, .035f, .075f, .075f);
+
+        testButton = AddImageAction(root, Resource.Drawable.btn_smb_test, "Перевірити SMB-з’єднання", .115f, .755f, .45f, .10f,
+            () => _ = TestConnection());
+        saveButton = AddImageAction(root, Resource.Drawable.btn_smb_save, "Зберегти SMB-параметри", .585f, .755f, .31f, .10f,
+            () => { SaveSettings(false); status.Text = "Параметри збережено."; PlayTone(Android.Media.Tone.PropAck, 100); });
+        status = MakeStatusPlaque(message ?? "ПЕРЕВІРКУ ЩЕ НЕ ВИКОНУВАЛИ");
+        Place(root, status, .11f, .875f, .78f, .07f);
+
+        preferredFocus = host;
+        SetContentView(root);
+    }
+
+    FrameLayout AddImageAction(FrameLayout root, int imageResource, string description,
+        float x, float y, float width, float height, Action action)
+    {
+        var layer = new FrameLayout(this) { Focusable = true, FocusableInTouchMode = true, Clickable = true, ContentDescription = description };
+        layer.Id = View.GenerateViewId();
+        var image = new ImageView(this) { ImportantForAccessibility = ImportantForAccessibility.No };
+        image.SetImageResource(imageResource); image.SetScaleType(ImageView.ScaleType.FitXy);
+        layer.AddView(image, new FrameLayout.LayoutParams(-1, -1));
+        var focusFrame = SetFocusFrame(layer);
+        if (!settingsVisible) mainControls.Add((layer, focusFrame));
+        layer.FocusChange += (_, e) => { if (e.HasFocus) PlayTone(Android.Media.Tone.PropBeep, 45); };
+        layer.Click += (_, _) => { PlayTone(Android.Media.Tone.PropBeep2, 65); action(); };
+        Place(root, layer, x, y, width, height);
+        return layer;
+    }
+
+    PixelFocusFrame SetFocusFrame(FrameLayout view)
+    {
+        var frame = new PixelFocusFrame(this, Cyan, Dp(5), Dp(17)) { Visibility = ViewStates.Invisible };
+        view.AddView(frame, new FrameLayout.LayoutParams(-1, -1));
+        view.FocusChange += (_, e) => frame.Visibility = e.HasFocus ? ViewStates.Visible : ViewStates.Invisible;
+        return frame;
+    }
+
+    void SelectMainControl(int index, bool playSound)
+    {
+        if (mainControls.Count != 5) return;
+        activeControl = (index + mainControls.Count) % mainControls.Count;
+        for (var i = 0; i < mainControls.Count; i++)
+            mainControls[i].Frame.Visibility = i == activeControl ? ViewStates.Visible : ViewStates.Invisible;
+        if (playSound) PlayTone(Android.Media.Tone.PropBeep, 45);
+    }
+
+    static void LinkFocus(View view, View? left = null, View? right = null, View? up = null, View? down = null)
+    {
+        if (view.Id == View.NoId) view.Id = View.GenerateViewId();
+        if (left != null) view.NextFocusLeftId = left.Id;
+        if (right != null) view.NextFocusRightId = right.Id;
+        if (up != null) view.NextFocusUpId = up.Id;
+        if (down != null) view.NextFocusDownId = down.Id;
+    }
+
+    sealed class PixelFocusFrame : View
+    {
+        readonly Android.Graphics.Paint paint;
+        readonly float bevel;
+        public PixelFocusFrame(Context context, Android.Graphics.Color color, int stroke, int bevel) : base(context)
+        {
+            this.bevel = bevel;
+            paint = new Android.Graphics.Paint { Color = color, AntiAlias = false, StrokeWidth = stroke, StrokeJoin = Android.Graphics.Paint.Join.Miter };
+            paint.SetStyle(Android.Graphics.Paint.Style.Stroke);
+            ImportantForAccessibility = ImportantForAccessibility.No;
+        }
+        protected override void OnDraw(Android.Graphics.Canvas? canvas)
+        {
+            base.OnDraw(canvas);
+            if (canvas == null) return;
+            var half = paint.StrokeWidth / 2f;
+            var c = Math.Min(bevel, Math.Min(Width, Height) / 4f);
+            var path = new Android.Graphics.Path();
+            path.MoveTo(half, c); path.LineTo(c, half); path.LineTo(Width - c, half); path.LineTo(Width - half, c);
+            path.LineTo(Width - half, Height - c); path.LineTo(Width - c, Height - half); path.LineTo(c, Height - half);
+            path.LineTo(half, Height - c); path.Close();
+            canvas.DrawPath(path, paint);
+        }
+    }
+
+    EditText AddField(LinearLayout parent, string label, string value, InputTypes inputType)
+    {
+        var row = new LinearLayout(this) { Orientation = Android.Widget.Orientation.Horizontal };
+        row.SetGravity(GravityFlags.CenterVertical);
+        var name = new TextView(this) { Text = label, TextSize = 12 };
+        name.SetTextColor(Muted);
+        name.SetTypeface(Android.Graphics.Typeface.Create("monospace", Android.Graphics.TypefaceStyle.Bold), Android.Graphics.TypefaceStyle.Bold);
+        row.AddView(name, new LinearLayout.LayoutParams(Dp(175), -2));
+        var edit = new EditText(this) { Text = value, InputType = inputType, TextSize = 15 };
+        edit.SetSingleLine(true);
+        edit.SetTextColor(Android.Graphics.Color.White);
+        edit.SetPadding(Dp(10), 0, Dp(10), 0);
+        edit.SetTypeface(Android.Graphics.Typeface.Create("monospace", Android.Graphics.TypefaceStyle.Normal), Android.Graphics.TypefaceStyle.Normal);
+        edit.Background = PixelPanel(Android.Graphics.Color.Rgb(31, 51, 96), Android.Graphics.Color.Rgb(94, 132, 206));
+        if ((inputType & InputTypes.TextVariationPassword) == InputTypes.TextVariationPassword)
+            edit.TransformationMethod = Android.Text.Method.PasswordTransformationMethod.Instance;
+        edit.FocusChange += (_, e) =>
+        {
+            edit.Background = PixelPanel(Android.Graphics.Color.Rgb(31, 51, 96), e.HasFocus ? Cyan : Android.Graphics.Color.Rgb(94, 132, 206));
+            if (e.HasFocus) PlayTone(Android.Media.Tone.PropBeep, 45);
+        };
+        row.AddView(edit, new LinearLayout.LayoutParams(0, Dp(42), 1));
+        var lp = new LinearLayout.LayoutParams(-1, Dp(48));
+        parent.AddView(row, lp);
+        return edit;
+    }
+
+    GradientDrawable PixelPanel(Android.Graphics.Color fill, Android.Graphics.Color stroke)
+    {
+        var shape = new GradientDrawable();
+        shape.SetColor(fill);
+        shape.SetCornerRadius(0);
+        shape.SetStroke(Dp(2), stroke);
+        return shape;
+    }
+
+    TextView MakeStatusPlaque(string text)
+    {
+        var plaque = new TextView(this) { Text = text, TextSize = 13, Gravity = GravityFlags.Center };
+        plaque.SetSingleLine(true);
+        plaque.SetTextColor(Android.Graphics.Color.White);
+        plaque.SetTypeface(Android.Graphics.Typeface.Create("monospace", Android.Graphics.TypefaceStyle.Bold), Android.Graphics.TypefaceStyle.Bold);
+        plaque.SetPadding(Dp(10), Dp(4), Dp(10), Dp(4));
+        plaque.Background = PixelPanel(Android.Graphics.Color.Rgb(8, 22, 54), Android.Graphics.Color.Rgb(238, 224, 185));
+        return plaque;
+    }
+
+    void Place(FrameLayout root, View child, float x, float y, float width, float height)
+    {
+        root.AddView(child);
+        root.LayoutChange += (_, e) =>
+        {
+            var w = e.Right - e.Left; var h = e.Bottom - e.Top;
+            if (w <= 0 || h <= 0) return;
+            var lp = new FrameLayout.LayoutParams((int)(w * width), (int)(h * height));
+            lp.LeftMargin = (int)(w * x); lp.TopMargin = (int)(h * y);
+            child.LayoutParameters = lp;
+        };
+    }
+
+    int Dp(int value) => (int)(value * Resources!.DisplayMetrics!.Density + 0.5f);
+
+    Android.Graphics.Color Cyan => Android.Graphics.Color.Rgb(35, 235, 218);
+    Android.Graphics.Color Muted => Android.Graphics.Color.Rgb(175, 198, 228);
+
+    void PlayTone(Android.Media.Tone toneType, int durationMs)
+    {
+        try { tone?.StartTone(toneType, durationMs); } catch { }
+    }
+
+    void NotImplemented(string message)
+    {
+        PlayTone(Android.Media.Tone.PropNack, 90);
+        Toast.MakeText(this, message, ToastLength.Short)?.Show();
+    }
+
+    void SaveSettings(bool showStatus)
+    {
+        if (host == null || share == null || username == null || password == null || remotePath == null) return;
+        GetSharedPreferences("settings", FileCreationMode.Private)!.Edit()!
+            .PutString("host", host.Text?.Trim() ?? "")
+            .PutString("share", share.Text?.Trim() ?? "")
+            .PutString("username", username.Text?.Trim() ?? "")
+            .PutString("password", password.Text ?? "")
+            .PutString("path", remotePath.Text?.Trim().Replace('\\', '/').TrimStart('/') ?? "")
+            .Apply();
+        if (showStatus && status != null) status.Text = "Параметри збережено.";
+    }
+
+    Task TestConnection() { Toast.MakeText(this, "SMB check is not connected yet.", ToastLength.Short)?.Show(); return Task.CompletedTask; }
+
+    void LaunchRetroArch(bool useConfig)
+    {
+        try
+        {
+            var intent = new Intent();
+            intent.SetClassName("com.retroarch", "com.retroarch.browser.retroactivity.RetroActivityFuture");
+            if (useConfig) intent.PutExtra("CONFIGFILE", ConfigPath);
+            intent.AddFlags(ActivityFlags.NewTask | ActivityFlags.ClearTop);
+            StartActivity(intent);
+        }
+        catch (Exception ex) { Toast.MakeText(this, "Не вдалося запустити RetroArch: " + ex.Message, ToastLength.Long)?.Show(); }
+    }
+    Task SyncAndLaunch() { Toast.MakeText(this, "Config sync is not connected yet.", ToastLength.Short)?.Show(); return Task.CompletedTask; }
+
+    public override void OnBackPressed()
+    {
+        if (settingsVisible) { SaveSettings(false); BuildHome(); }
+        else base.OnBackPressed();
     }
 }
