@@ -391,7 +391,68 @@ public class MainActivity : Activity
         }
         catch (Exception ex) { Toast.MakeText(this, "Не вдалося запустити RetroArch: " + ex.Message, ToastLength.Long)?.Show(); }
     }
-    Task SyncAndLaunch() { Toast.MakeText(this, "Config sync is not connected yet.", ToastLength.Short)?.Show(); return Task.CompletedTask; }
+
+    async Task SyncAndLaunch()
+    {
+        var prefs = GetSharedPreferences("settings", FileCreationMode.Private)!;
+        var h = prefs.GetString("host", DefaultHost)!;
+        var s = prefs.GetString("share", DefaultShare)!;
+        var p = prefs.GetString("path", "Configs/RetroArch-master.cfg")!;
+        var u = prefs.GetString("username", DefaultUsername)!;
+        var pw = prefs.GetString("password", DefaultPassword)!;
+        var configFolder = prefs.GetString("configFolderUri", null);
+        if (string.IsNullOrWhiteSpace(configFolder))
+        {
+            var pick = new Intent(Intent.ActionOpenDocumentTree);
+            pick.AddFlags(ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission | ActivityFlags.GrantPersistableUriPermission);
+            StartActivityForResult(pick, ConfigFolderRequest);
+            Toast.MakeText(this, "Вибери папку RetroArch/config. Це потрібно один раз.", ToastLength.Long)?.Show();
+            return;
+        }
+        try
+        {
+            if (!IPAddress.TryParse(h, out _)) throw new Exception("Перевір IP у налаштуваннях SMB.");
+            var bytes = await Task.Run(() => DownloadSmb(h, s, p, u, pw));
+            WriteConfigToSelectedFolder(Android.Net.Uri.Parse(configFolder), bytes, "RetroArch-master.cfg");
+            Toast.MakeText(this, $"Конфіг синхронізовано ({bytes.Length:N0} байт).", ToastLength.Short)?.Show();
+            LaunchRetroArch(true);
+        }
+        catch (Exception ex) { Toast.MakeText(this, "Не вдалося синхронізувати: " + ex.Message, ToastLength.Long)?.Show(); }
+    }
+
+    void WriteConfigToSelectedFolder(Android.Net.Uri treeUri, byte[] bytes, string fileName)
+    {
+        var treeId = Android.Provider.DocumentsContract.GetTreeDocumentId(treeUri);
+        var childrenUri = Android.Provider.DocumentsContract.BuildChildDocumentsUriUsingTree(treeUri, treeId);
+        Android.Net.Uri? fileUri = null;
+        using (var cursor = ContentResolver!.Query(childrenUri,
+            new[] { Android.Provider.DocumentsContract.Document.ColumnDocumentId, Android.Provider.DocumentsContract.Document.ColumnDisplayName },
+            null, null, null))
+        {
+            if (cursor != null)
+            {
+                var idColumn = cursor.GetColumnIndex(Android.Provider.DocumentsContract.Document.ColumnDocumentId);
+                var nameColumn = cursor.GetColumnIndex(Android.Provider.DocumentsContract.Document.ColumnDisplayName);
+                while (cursor.MoveToNext())
+                {
+                    if (nameColumn >= 0 && string.Equals(cursor.GetString(nameColumn), fileName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        fileUri = Android.Provider.DocumentsContract.BuildDocumentUriUsingTree(treeUri, cursor.GetString(idColumn)!);
+                        break;
+                    }
+                }
+            }
+        }
+        if (fileUri == null)
+        {
+            var parent = Android.Provider.DocumentsContract.BuildDocumentUriUsingTree(treeUri, treeId);
+            fileUri = Android.Provider.DocumentsContract.CreateDocument(ContentResolver, parent, "application/octet-stream", fileName);
+        }
+        if (fileUri == null) throw new Exception("Не вдалося створити конфіг у вибраній папці.");
+        using var stream = ContentResolver!.OpenOutputStream(fileUri, "wt") ?? throw new Exception("Android не відкрив файл конфіга для запису.");
+        stream.Write(bytes, 0, bytes.Length);
+        stream.Flush();
+    }
 
     static NTStatus ProbeSmb(string host, string shareName, string username, string password)
     {
@@ -404,6 +465,44 @@ public class MainActivity : Activity
             var store = client.TreeConnect(shareName, out var treeStatus);
             if (treeStatus == NTStatus.STATUS_SUCCESS) store.Disconnect();
             return treeStatus;
+        }
+        finally { client.Logoff(); client.Disconnect(); }
+    }
+
+    static byte[] DownloadSmb(string host, string share, string path, string username, string password)
+    {
+        var client = new SMB2Client();
+        if (!client.Connect(IPAddress.Parse(host), SMBTransportType.DirectTCPTransport)) throw new Exception("Не вдалося підключитися до сервера SMB (порт 445).");
+        try
+        {
+            var login = client.Login("", username, password);
+            if (login != NTStatus.STATUS_SUCCESS) throw new Exception("SMB відхилив логін або пароль: " + login);
+            var store = client.TreeConnect(share, out var treeStatus);
+            if (treeStatus != NTStatus.STATUS_SUCCESS) throw new Exception("Не відкрився SMB-ресурс: " + treeStatus);
+            try
+            {
+                var normalizedPath = path.Replace('/', '\\');
+                var open = store.CreateFile(out var handle, out _, normalizedPath, AccessMask.GENERIC_READ | AccessMask.SYNCHRONIZE,
+                    SMBLibrary.FileAttributes.Normal, ShareAccess.Read, CreateDisposition.FILE_OPEN,
+                    CreateOptions.FILE_NON_DIRECTORY_FILE | CreateOptions.FILE_SYNCHRONOUS_IO_ALERT, null);
+                if (open != NTStatus.STATUS_SUCCESS) throw new Exception("Не знайдено файл конфіга: " + open);
+                try
+                {
+                    using var output = new MemoryStream(); long offset = 0;
+                    while (true)
+                    {
+                        var read = store.ReadFile(out var chunk, handle, offset, (int)client.MaxReadSize);
+                        if (read == NTStatus.STATUS_END_OF_FILE || chunk.Length == 0) break;
+                        if (read != NTStatus.STATUS_SUCCESS) throw new Exception("Помилка читання SMB: " + read);
+                        output.Write(chunk, 0, chunk.Length); offset += chunk.Length;
+                        if (output.Length > 8 * 1024 * 1024) throw new Exception("Файл конфіга завеликий (понад 8 МБ).");
+                    }
+                    if (output.Length == 0) throw new Exception("Файл конфіга порожній.");
+                    return output.ToArray();
+                }
+                finally { store.CloseFile(handle); }
+            }
+            finally { store.Disconnect(); }
         }
         finally { client.Logoff(); client.Disconnect(); }
     }
