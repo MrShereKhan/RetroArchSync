@@ -360,7 +360,24 @@ public class MainActivity : Activity
         if (showStatus && status != null) status.Text = "Параметри збережено.";
     }
 
-    Task TestConnection() { Toast.MakeText(this, "SMB check is not connected yet.", ToastLength.Short)?.Show(); return Task.CompletedTask; }
+    async Task TestConnection()
+    {
+        SaveSettings(false);
+        var h = host.Text!.Trim(); var s = share.Text!.Trim();
+        var u = username.Text!.Trim(); var pw = password.Text ?? "";
+        if (!IPAddress.TryParse(h, out _)) { status.Text = "Вкажи коректну IP-адресу."; return; }
+        if (string.IsNullOrWhiteSpace(s)) { status.Text = "Вкажи SMB-ресурс."; return; }
+        testButton.Enabled = false; saveButton.Enabled = false;
+        status.Text = "ПЕРЕВІРЯЮ SMB…";
+        try
+        {
+            var result = await Task.Run(() => ProbeSmb(h, s, u, pw));
+            status.Text = result == NTStatus.STATUS_SUCCESS ? "SMB ДОСТУПНИЙ: СЕРВЕР І РЕСУРС ПЕРЕВІРЕНО" : "ПОМИЛКА SMB: " + result;
+            PlayTone(result == NTStatus.STATUS_SUCCESS ? Android.Media.Tone.PropAck : Android.Media.Tone.PropNack, 100);
+        }
+        catch (Exception ex) { status.Text = "ПОМИЛКА SMB: " + ex.Message; PlayTone(Android.Media.Tone.PropNack, 100); }
+        finally { testButton.Enabled = true; saveButton.Enabled = true; }
+    }
 
     void LaunchRetroArch(bool useConfig)
     {
@@ -375,6 +392,21 @@ public class MainActivity : Activity
         catch (Exception ex) { Toast.MakeText(this, "Не вдалося запустити RetroArch: " + ex.Message, ToastLength.Long)?.Show(); }
     }
     Task SyncAndLaunch() { Toast.MakeText(this, "Config sync is not connected yet.", ToastLength.Short)?.Show(); return Task.CompletedTask; }
+
+    static NTStatus ProbeSmb(string host, string shareName, string username, string password)
+    {
+        var client = new SMB2Client();
+        if (!client.Connect(IPAddress.Parse(host), SMBTransportType.DirectTCPTransport)) throw new Exception("Не вдалося підключитися до сервера SMB (порт 445).");
+        try
+        {
+            var login = client.Login("", username, password);
+            if (login != NTStatus.STATUS_SUCCESS) throw new Exception("SMB відхилив логін або пароль: " + login);
+            var store = client.TreeConnect(shareName, out var treeStatus);
+            if (treeStatus == NTStatus.STATUS_SUCCESS) store.Disconnect();
+            return treeStatus;
+        }
+        finally { client.Logoff(); client.Disconnect(); }
+    }
 
     public override void OnBackPressed()
     {
