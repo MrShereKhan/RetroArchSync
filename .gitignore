@@ -1,0 +1,13 @@
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.keystore
+*.jks
+*.p12
+*.pfx
+.env
+.env.*
+local.properties
+tv-*.png
