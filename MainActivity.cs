@@ -26,8 +26,22 @@ public class MainActivity : Activity
     FrameLayout testButton = null!, saveButton = null!;
     View? preferredFocus;
     readonly List<(FrameLayout Button, PixelFocusFrame Frame)> mainControls = new();
+    readonly string[] homeBackgrounds =
+    {
+        "Backgrounds/16x9/00-home-background.png", "Backgrounds/16x9/01-orbital-station.png",
+        "Backgrounds/16x9/02-underwater-city.png", "Backgrounds/16x9/03-floating-islands.png",
+        "Backgrounds/16x9/04-canyon-library.png", "Backgrounds/16x9/05-alien-night-market.png",
+        "Backgrounds/16x9/06-crystal-sea.png", "Backgrounds/16x9/07-desert-clock-city.png",
+        "Backgrounds/16x9/08-orbit-greenhouse.png", "Backgrounds/16x9/09-upward-waterfall.png",
+        "Backgrounds/16x9/10-aurora-wasteland.png", "Backgrounds/16x9/11-lantern-tree.png",
+        "Backgrounds/16x9/12-moon-train.png", "Backgrounds/16x9/13-europa-greenhouse.png",
+        "Backgrounds/16x9/14-salt-windmills.png", "Backgrounds/16x9/15-mask-valley.png"
+    };
     int activeControl;
+    int backgroundIndex;
     Android.Media.ToneGenerator? tone;
+    Android.Graphics.Bitmap? currentBackgroundBitmap;
+    Android.Graphics.Bitmap? pendingBackgroundBitmap;
     bool settingsVisible;
 
     protected override void OnCreate(Bundle? savedInstanceState)
@@ -72,8 +86,27 @@ public class MainActivity : Activity
         preferredFocus?.PostDelayed(() => preferredFocus?.RequestFocus(), 500);
     }
 
+    protected override void OnPause()
+    {
+        base.OnPause();
+    }
+
     public override bool DispatchKeyEvent(KeyEvent? e)
     {
+        if (!settingsVisible && mainControls.Count == 0 && e?.Action == KeyEventActions.Down)
+        {
+            if (e.KeyCode == Keycode.DpadUp)
+            {
+                CycleHomeBackground(-1);
+                return true;
+            }
+            if (e.KeyCode == Keycode.DpadDown)
+            {
+                CycleHomeBackground(1);
+                return true;
+            }
+        }
+
         if (!settingsVisible && mainControls.Count == 5 && e?.Action == KeyEventActions.Down)
         {
             int next = activeControl;
@@ -98,6 +131,8 @@ public class MainActivity : Activity
 
     protected override void OnDestroy()
     {
+        currentBackgroundBitmap?.Recycle();
+        currentBackgroundBitmap = null;
         tone?.Release();
         tone = null;
         base.OnDestroy();
@@ -107,42 +142,24 @@ public class MainActivity : Activity
     {
         settingsVisible = false;
         mainControls.Clear();
-        var root = NewLayeredScreen(Resource.Drawable.home_background);
-        var brand = new ImageView(this) { ContentDescription = "RetroArch Sync" };
-        brand.SetImageResource(Resource.Drawable.brand_logo);
-        brand.SetScaleType(ImageView.ScaleType.FitCenter);
-        Place(root, brand, .035f, .105f, .39f, .14f);
-
-        AddDog(root, .78f, .015f, .19f, .235f, Resource.Drawable.duck_hound_reference);
-        var launch = AddImageAction(root, Resource.Drawable.btn_launch, "Запустити RetroArch", .045f, .265f, .445f, .205f,
-            () => LaunchRetroArch(false));
-        var config = AddImageAction(root, Resource.Drawable.btn_config, "Тестовий конфіг: синхронізувати й запустити", .51f, .265f, .445f, .205f,
-            () => _ = SyncAndLaunch());
-        var roms = AddImageAction(root, Resource.Drawable.btn_roms, "Копіювати ROM-и на приставку", .055f, .49f, .438f, .20f,
-            () => NotImplemented("Копіювання ROM-ів ще не під’єднано."));
-        var resources = AddImageAction(root, Resource.Drawable.btn_resources, "Ресурси RetroArch", .51f, .49f, .44f, .20f,
-            () => NotImplemented("Синхронізацію ресурсів ще не під’єднано."));
-        var smb = AddImageAction(root, Resource.Drawable.btn_smb, "Налаштування SMB", .30f, .715f, .40f, .115f,
-            () => BuildSmbSettings());
-        LinkFocus(launch, left: resources, right: config, up: smb, down: roms);
-        LinkFocus(config, left: launch, right: resources, up: smb, down: resources);
-        LinkFocus(roms, left: launch, right: resources, up: launch, down: smb);
-        LinkFocus(resources, left: roms, right: config, up: config, down: smb);
-        LinkFocus(smb, left: resources, right: roms, up: roms, down: launch);
-
-        var prefs = GetSharedPreferences("settings", FileCreationMode.Private)!;
-        var plaque = MakeStatusPlaque($"СЕРВЕР  {prefs.GetString("host", DefaultHost)}     •     РЕСУРС  {prefs.GetString("share", DefaultShare)}");
-        Place(root, plaque, .15f, .855f, .70f, .085f);
-        preferredFocus = launch;
-        SetContentView(root);
-        SelectMainControl(0, false);
+        var root = NewLayeredScreen(homeBackgrounds[backgroundIndex]);
+        preferredFocus = null;
+        ShowLayeredScreen(root);
     }
 
-    FrameLayout NewLayeredScreen(int backgroundResource)
+    void CycleHomeBackground(int direction)
+    {
+        backgroundIndex = (backgroundIndex + direction + homeBackgrounds.Length) % homeBackgrounds.Length;
+        ShowLayeredScreen(NewLayeredScreen(homeBackgrounds[backgroundIndex]));
+    }
+
+    FrameLayout NewLayeredScreen(string backgroundAsset)
     {
         var root = new FrameLayout(this) { Focusable = false, FocusableInTouchMode = false, DescendantFocusability = DescendantFocusability.AfterDescendants };
         var background = new ImageView(this) { ImportantForAccessibility = ImportantForAccessibility.No };
-        background.SetImageResource(backgroundResource);
+        using (var stream = Assets!.Open(backgroundAsset))
+            pendingBackgroundBitmap = Android.Graphics.BitmapFactory.DecodeStream(stream) ?? throw new InvalidOperationException($"Не вдалося відкрити фон {backgroundAsset}.");
+        background.SetImageBitmap(pendingBackgroundBitmap);
         background.SetScaleType(ImageView.ScaleType.FitXy);
         root.AddView(background, new FrameLayout.LayoutParams(-1, -1));
         root.LayoutChange += (_, e) =>
@@ -151,6 +168,15 @@ public class MainActivity : Activity
                 background.LayoutParameters = new FrameLayout.LayoutParams(e.Right - e.Left, e.Bottom - e.Top);
         };
         return root;
+    }
+
+    void ShowLayeredScreen(View root)
+    {
+        var previous = currentBackgroundBitmap;
+        SetContentView(root);
+        currentBackgroundBitmap = pendingBackgroundBitmap;
+        pendingBackgroundBitmap = null;
+        if (previous != null && !ReferenceEquals(previous, currentBackgroundBitmap)) previous.Recycle();
     }
 
     void AddDog(FrameLayout root, float x, float y, float width, float height, int asset = Resource.Drawable.duck_hound_reference)
@@ -165,7 +191,7 @@ public class MainActivity : Activity
     {
         settingsVisible = true;
         var prefs = GetSharedPreferences("settings", FileCreationMode.Private)!;
-        var root = NewLayeredScreen(Resource.Drawable.home_background);
+        var root = NewLayeredScreen(homeBackgrounds[backgroundIndex]);
         AddDog(root, .80f, .015f, .16f, .20f);
 
         var panel = new LinearLayout(this) { Orientation = Orientation.Vertical };
@@ -201,7 +227,7 @@ public class MainActivity : Activity
         Place(root, status, .11f, .875f, .78f, .07f);
 
         preferredFocus = host;
-        SetContentView(root);
+        ShowLayeredScreen(root);
     }
 
     FrameLayout AddImageAction(FrameLayout root, int imageResource, string description,

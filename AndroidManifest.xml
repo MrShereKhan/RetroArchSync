@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
-  <application android:allowBackup="false" android:icon="@mipmap/appicon" android:label="RetroArch Sync" android:roundIcon="@mipmap/appicon_round" android:supportsRtl="true" android:requestLegacyExternalStorage="true">
+  <uses-feature android:name="android.software.leanback" android:required="false" />
+  <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+  <application android:allowBackup="false" android:icon="@drawable/app_icon" android:banner="@drawable/tv_banner" android:label="RetroArch Sync" android:roundIcon="@drawable/app_icon" android:supportsRtl="true" android:requestLegacyExternalStorage="true">
   </application>
   <uses-permission android:name="android.permission.INTERNET" />
 </manifest>
