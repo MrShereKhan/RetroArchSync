@@ -8,10 +8,19 @@ namespace RetroArchSync;
 // The surface is a separate child so icons and text can be added independently.
 public sealed class PixelMenuButton : FrameLayout
 {
-    public PixelMenuButton(Context context) : base(context)
+    public PixelMenuButton(Context context, int iconResource, bool compact) : base(context)
     {
         var surface = new ButtonSurface(context);
         AddView(surface, new LayoutParams(-1, -1));
+        var screenWidth = context.Resources?.DisplayMetrics?.WidthPixels ?? 0;
+        var iconWidth = (int)(screenWidth * (compact ? .045f : .09f));
+        var icon = new ImageView(context) { ImportantForAccessibility = ImportantForAccessibility.No };
+        icon.SetImageResource(iconResource);
+        icon.Drawable?.SetFilterBitmap(false);
+        icon.SetScaleType(ImageView.ScaleType.FitCenter);
+        var iconLayout = new LayoutParams(iconWidth, (int)(iconWidth * 1.05f), GravityFlags.Left | GravityFlags.CenterVertical);
+        iconLayout.LeftMargin = (int)(screenWidth * (compact ? .012f : .022f));
+        AddView(icon, iconLayout);
         FocusChange += (_, e) => surface.SetFocused(e.HasFocus);
     }
 
