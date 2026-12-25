@@ -26,3 +26,7 @@ Do not commit signing keystores, local credentials, build outputs, or device scr
 ## Contributions
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for branch names and commit messages.
+
+## Font credit
+
+BoldPixels by Yūki (@yukipixels) is included under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The font file is unmodified. See [the license](Assets/Fonts/LICENSE-BoldPixels.txt).

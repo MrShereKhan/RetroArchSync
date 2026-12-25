@@ -9,13 +9,32 @@ namespace RetroArchSync;
 public sealed class PixelTextView : TextView
 {
     static Typeface? menuTypeface;
-    readonly int preferredSize;
+    static Typeface GetMenuTypeface(Context context) =>
+        menuTypeface ??= Typeface.CreateFromAsset(context.Assets!, "Fonts/BoldPixels.ttf") ?? throw new InvalidOperationException("Menu font could not be loaded.");
+
+    public static int FitMenuSize(Context context, IEnumerable<string> texts, int maxSize, int width, int height)
+    {
+        using var measure = new Paint { AntiAlias = false, SubpixelText = false };
+        measure.SetTypeface(GetMenuTypeface(context));
+        var labels = texts.ToArray();
+        var size = Math.Max(8, maxSize / 8 * 8);
+        measure.TextSize = size;
+        bool Fits()
+        {
+            var metrics = measure.GetFontMetricsInt();
+            return labels.All(text => measure.MeasureText(text) <= width) && (metrics == null || metrics.Bottom - metrics.Top <= height);
+        }
+        while (size > 8 && !Fits())
+        {
+            size -= 8;
+            measure.TextSize = size;
+        }
+        return size;
+    }
 
     public PixelTextView(Context context, string text, Color color, int size) : base(context)
     {
-        preferredSize = Math.Max(8, size / 8 * 8);
-        menuTypeface ??= Typeface.CreateFromAsset(context.Assets!, "Fonts/WhoThsFont-Regular.ttf");
-        Typeface = menuTypeface;
+        Typeface = GetMenuTypeface(context);
         Text = text;
         SetTextColor(color);
         SetSingleLine(true);
@@ -25,19 +44,6 @@ public sealed class PixelTextView : TextView
         Paint!.AntiAlias = false;
         Paint.SubpixelText = false;
         ImportantForAccessibility = ImportantForAccessibility.No;
-        SetTextSize(ComplexUnitType.Px, preferredSize);
-    }
-
-    protected override void OnSizeChanged(int width, int height, int oldWidth, int oldHeight)
-    {
-        base.OnSizeChanged(width, height, oldWidth, oldHeight);
-        if (width <= 0 || height <= 0) return;
-        var size = preferredSize;
         SetTextSize(ComplexUnitType.Px, size);
-        while (size > 8 && (Paint!.MeasureText(Text ?? "") > width || LineHeight > height))
-        {
-            size -= 8;
-            SetTextSize(ComplexUnitType.Px, size);
-        }
     }
 }

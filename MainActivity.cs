@@ -26,6 +26,9 @@ public class MainActivity : Activity
     FrameLayout testButton = null!, saveButton = null!;
     View? preferredFocus;
     readonly List<PixelMenuButton> mainControls = new();
+    static readonly string[] HomeTitles = { "Запустити", "Тестовий конфіг", "Копіювати ROM-и", "Ресурси RetroArch", "Налаштування SMB" };
+    static readonly string[] HomeSubtitles = { "Звичайний запуск", "Синхронізація та запуск", "Ігри зі SMB", "Шейдери й оверлеї" };
+    int menuTitleSize, menuSubtitleSize;
     readonly string[] homeBackgrounds =
     {
         "Backgrounds/16x9/00-home-background.png", "Backgrounds/16x9/01-orbital-station.png",
@@ -40,10 +43,12 @@ public class MainActivity : Activity
     int activeControl;
     int lastColumn;
     bool downChangedBackground;
+    bool upChangedBackground;
     int backgroundIndex;
     Android.Media.ToneGenerator? tone;
     Android.Graphics.Bitmap? currentBackgroundBitmap;
     Android.Graphics.Bitmap? pendingBackgroundBitmap;
+    Android.Graphics.Bitmap? menuBlurBitmap;
     bool settingsVisible;
 
     protected override void OnCreate(Bundle? savedInstanceState)
@@ -95,6 +100,26 @@ public class MainActivity : Activity
 
     public override bool DispatchKeyEvent(KeyEvent? e)
     {
+        if (!settingsVisible && mainControls.Count == 5 && e?.KeyCode == Keycode.DpadUp)
+        {
+            if (e.Action == KeyEventActions.Down)
+            {
+                if (e.RepeatCount == 0) upChangedBackground = false;
+                else if (!upChangedBackground)
+                {
+                    upChangedBackground = true;
+                    CycleHomeBackground(-1);
+                }
+                return true;
+            }
+            if (e.Action == KeyEventActions.Up)
+            {
+                if (!upChangedBackground && !e.IsCanceled)
+                    SelectMainControl(activeControl switch { 2 => 0, 3 => 1, 4 => 2 + lastColumn, _ => activeControl }, true);
+                return true;
+            }
+        }
+
         if (!settingsVisible && mainControls.Count == 5 && e?.KeyCode == Keycode.DpadDown)
         {
             if (e.Action == KeyEventActions.Down)
@@ -165,11 +190,16 @@ public class MainActivity : Activity
         settingsVisible = false;
         mainControls.Clear();
         var root = NewLayeredScreen(homeBackgrounds[backgroundIndex]);
-        AddMenuButton(root, "Запустити", Resource.Drawable.ic_menu_launch, .055f, .225f, .435f, .225f, () => LaunchRetroArch(false), subtitle: "Звичайний запуск");
-        AddMenuButton(root, "Тестовий конфіг", Resource.Drawable.ic_menu_config, .51f, .225f, .435f, .225f, () => _ = SyncAndLaunch(), subtitle: "Синхронізація та запуск");
-        AddMenuButton(root, "Копіювати ROM-и", Resource.Drawable.ic_menu_roms, .055f, .47f, .435f, .225f, () => NotImplemented("Копіювання ROM-ів ще не реалізовано."), subtitle: "Ігри зі SMB");
-        AddMenuButton(root, "Ресурси RetroArch", Resource.Drawable.ic_menu_resources, .51f, .47f, .435f, .225f, () => NotImplemented("Копіювання ресурсів ще не реалізовано."), subtitle: "Шейдери й оверлеї");
-        AddMenuButton(root, "Налаштування SMB", Resource.Drawable.ic_menu_smb, .30f, .72f, .40f, .105f, () => BuildSmbSettings(), compact: true);
+        menuBlurBitmap = pendingBackgroundBitmap == null ? null : MenuBackdrop.CreateBlurred(pendingBackgroundBitmap);
+        var screenWidth = Resources?.DisplayMetrics?.WidthPixels ?? 1;
+        var textWidth = (int)(screenWidth * .28f);
+        menuTitleSize = PixelTextView.FitMenuSize(this, HomeTitles, (int)(screenWidth * .043f), textWidth, (int)(screenWidth * .05f));
+        menuSubtitleSize = PixelTextView.FitMenuSize(this, HomeSubtitles, (int)(screenWidth * .026f), textWidth, (int)(screenWidth * .033f));
+        AddMenuButton(root, HomeTitles[0], Resource.Drawable.ic_menu_launch, .055f, .225f, .435f, .225f, () => LaunchRetroArch(false), subtitle: HomeSubtitles[0]);
+        AddMenuButton(root, HomeTitles[1], Resource.Drawable.ic_menu_config, .51f, .225f, .435f, .225f, () => _ = SyncAndLaunch(), subtitle: HomeSubtitles[1]);
+        AddMenuButton(root, HomeTitles[2], Resource.Drawable.ic_menu_roms, .055f, .47f, .435f, .225f, () => NotImplemented("Копіювання ROM-ів ще не реалізовано."), subtitle: HomeSubtitles[2]);
+        AddMenuButton(root, HomeTitles[3], Resource.Drawable.ic_menu_resources, .51f, .47f, .435f, .225f, () => NotImplemented("Копіювання ресурсів ще не реалізовано."), subtitle: HomeSubtitles[3]);
+        AddMenuButton(root, HomeTitles[4], Resource.Drawable.ic_menu_smb, .30f, .72f, .40f, .105f, () => BuildSmbSettings(), compact: true);
         preferredFocus = mainControls[Math.Clamp(activeControl, 0, mainControls.Count - 1)];
         ShowLayeredScreen(root);
         preferredFocus.Post(() => preferredFocus?.RequestFocus());
@@ -177,7 +207,7 @@ public class MainActivity : Activity
 
     void AddMenuButton(FrameLayout root, string description, int iconResource, float x, float y, float width, float height, Action action, bool compact = false, string? subtitle = null)
     {
-        var button = new PixelMenuButton(this, iconResource, compact, description, subtitle) { Focusable = true, Clickable = true, ContentDescription = description };
+        var button = new PixelMenuButton(this, iconResource, compact, description, subtitle, menuTitleSize, menuSubtitleSize, menuBlurBitmap, x, y, width, height) { Focusable = true, Clickable = true, ContentDescription = description };
         var index = mainControls.Count;
         mainControls.Add(button);
         button.FocusChange += (_, e) =>
