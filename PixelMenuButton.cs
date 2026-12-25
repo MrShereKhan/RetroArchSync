@@ -8,7 +8,7 @@ namespace RetroArchSync;
 // The surface is a separate child so icons and text can be added independently.
 public sealed class PixelMenuButton : FrameLayout
 {
-    public PixelMenuButton(Context context, int iconResource, bool compact) : base(context)
+    public PixelMenuButton(Context context, int iconResource, bool compact, string title, string? subtitle) : base(context)
     {
         var surface = new ButtonSurface(context);
         AddView(surface, new LayoutParams(-1, -1));
@@ -21,6 +21,22 @@ public sealed class PixelMenuButton : FrameLayout
         var iconLayout = new LayoutParams(iconWidth, (int)(iconWidth * 1.05f), GravityFlags.Left | GravityFlags.CenterVertical);
         iconLayout.LeftMargin = (int)(screenWidth * (compact ? .012f : .022f));
         AddView(icon, iconLayout);
+
+        var labels = new LinearLayout(context) { Orientation = Orientation.Vertical };
+        labels.SetGravity(GravityFlags.CenterVertical);
+        labels.ImportantForAccessibility = ImportantForAccessibility.NoHideDescendants;
+        var labelLayout = new LayoutParams(-1, -1);
+        labelLayout.LeftMargin = (int)(screenWidth * (compact ? .072f : .14f));
+        labelLayout.RightMargin = (int)(screenWidth * .015f);
+        AddView(labels, labelLayout);
+        labels.AddView(new PixelTextView(context, title, Color.Rgb(255, 250, 235), (int)(screenWidth * .03f)),
+            new LinearLayout.LayoutParams(-1, (int)(screenWidth * .036f)));
+        if (!string.IsNullOrEmpty(subtitle))
+        {
+            var subtitleLayout = new LinearLayout.LayoutParams(-1, (int)(screenWidth * .026f));
+            subtitleLayout.TopMargin = (int)(screenWidth * .002f);
+            labels.AddView(new PixelTextView(context, subtitle, Color.Rgb(197, 232, 250), (int)(screenWidth * .021f)), subtitleLayout);
+        }
         FocusChange += (_, e) => surface.SetFocused(e.HasFocus);
     }
 

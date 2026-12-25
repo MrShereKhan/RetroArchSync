@@ -165,19 +165,19 @@ public class MainActivity : Activity
         settingsVisible = false;
         mainControls.Clear();
         var root = NewLayeredScreen(homeBackgrounds[backgroundIndex]);
-        AddMenuButton(root, "Запустити", Resource.Drawable.ic_menu_launch, .055f, .225f, .435f, .225f, () => LaunchRetroArch(false));
-        AddMenuButton(root, "Тестовий конфіг", Resource.Drawable.ic_menu_config, .51f, .225f, .435f, .225f, () => _ = SyncAndLaunch());
-        AddMenuButton(root, "Копіювати ROM-и", Resource.Drawable.ic_menu_roms, .055f, .47f, .435f, .225f, () => NotImplemented("Копіювання ROM-ів ще не реалізовано."));
-        AddMenuButton(root, "Ресурси RetroArch", Resource.Drawable.ic_menu_resources, .51f, .47f, .435f, .225f, () => NotImplemented("Копіювання ресурсів ще не реалізовано."));
+        AddMenuButton(root, "Запустити", Resource.Drawable.ic_menu_launch, .055f, .225f, .435f, .225f, () => LaunchRetroArch(false), subtitle: "Звичайний запуск");
+        AddMenuButton(root, "Тестовий конфіг", Resource.Drawable.ic_menu_config, .51f, .225f, .435f, .225f, () => _ = SyncAndLaunch(), subtitle: "Синхронізація та запуск");
+        AddMenuButton(root, "Копіювати ROM-и", Resource.Drawable.ic_menu_roms, .055f, .47f, .435f, .225f, () => NotImplemented("Копіювання ROM-ів ще не реалізовано."), subtitle: "Ігри зі SMB");
+        AddMenuButton(root, "Ресурси RetroArch", Resource.Drawable.ic_menu_resources, .51f, .47f, .435f, .225f, () => NotImplemented("Копіювання ресурсів ще не реалізовано."), subtitle: "Шейдери й оверлеї");
         AddMenuButton(root, "Налаштування SMB", Resource.Drawable.ic_menu_smb, .30f, .72f, .40f, .105f, () => BuildSmbSettings(), compact: true);
         preferredFocus = mainControls[Math.Clamp(activeControl, 0, mainControls.Count - 1)];
         ShowLayeredScreen(root);
         preferredFocus.Post(() => preferredFocus?.RequestFocus());
     }
 
-    void AddMenuButton(FrameLayout root, string description, int iconResource, float x, float y, float width, float height, Action action, bool compact = false)
+    void AddMenuButton(FrameLayout root, string description, int iconResource, float x, float y, float width, float height, Action action, bool compact = false, string? subtitle = null)
     {
-        var button = new PixelMenuButton(this, iconResource, compact) { Focusable = true, Clickable = true, ContentDescription = description };
+        var button = new PixelMenuButton(this, iconResource, compact, description, subtitle) { Focusable = true, Clickable = true, ContentDescription = description };
         var index = mainControls.Count;
         mainControls.Add(button);
         button.FocusChange += (_, e) =>
