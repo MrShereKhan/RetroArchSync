@@ -22,3 +22,7 @@ The APK is produced under `bin/Release/net10.0-android/android-arm/`.
 ## Local secrets and generated files
 
 Do not commit signing keystores, local credentials, build outputs, or device screenshots. Configure SMB credentials on the device.
+
+## Contributions
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for branch names and commit messages.
