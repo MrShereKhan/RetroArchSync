@@ -41,7 +41,7 @@ public sealed class PixelMenuButton : FrameLayout
         FocusChange += (_, e) => surface.SetFocused(e.HasFocus);
     }
 
-    sealed class ButtonSurface : View
+    internal sealed class ButtonSurface : View
     {
         readonly Paint paint = new() { AntiAlias = false };
         readonly Paint bitmapPaint = new() { FilterBitmap = true };

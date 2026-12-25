@@ -9,7 +9,7 @@ namespace RetroArchSync;
 public sealed class PixelTextView : TextView
 {
     static Typeface? menuTypeface;
-    static Typeface GetMenuTypeface(Context context) =>
+    public static Typeface GetMenuTypeface(Context context) =>
         menuTypeface ??= Typeface.CreateFromAsset(context.Assets!, "Fonts/BoldPixels.ttf") ?? throw new InvalidOperationException("Menu font could not be loaded.");
 
     public static int FitMenuSize(Context context, IEnumerable<string> texts, int maxSize, int width, int height)
