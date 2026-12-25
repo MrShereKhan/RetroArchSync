@@ -1,0 +1,342 @@
+using Android.App;
+using Android.Content;
+using Android.Graphics.Drawables;
+using Android.OS;
+using Android.Views;
+using Android.Widget;
+
+namespace RetroArchSync;
+
+[Activity(Label = "RetroArch Sync", MainLauncher = true, Exported = true)]
+[IntentFilter(new[] { Intent.ActionMain }, Categories = new[] { "android.intent.category.LEANBACK_LAUNCHER" })]
+public partial class MainActivity : Activity
+{
+    AppSettings preferences = null!;
+    const int ConfigFolderRequest = 43;
+    const string ConfigPath = "/storage/emulated/0/RetroArch/config/RetroArch-master.cfg";
+    TextView status = null!;
+    TextView? homeStatus;
+    string smbStatusText = "Заповни налаштування SMB для перевірки доступу.";
+    bool? smbStatusAvailable;
+    int smbCheckVersion;
+    SmbConnection? checkingConnection;
+    View? preferredFocus;
+    readonly List<PixelMenuButton> mainControls = new();
+    static readonly string[] HomeTitles = { "Запустити", "Тестовий конфіг", "Копіювати ROM-и", "Ресурси RetroArch", "Налаштування SMB" };
+    static readonly string[] HomeSubtitles = { "Звичайний запуск", "Синхронізація та запуск", "Ігри зі SMB", "Шейдери й оверлеї" };
+    int menuTitleSize, menuSubtitleSize;
+    readonly string[] homeBackgrounds =
+    {
+        "Backgrounds/16x9/00-home-background.png", "Backgrounds/16x9/01-orbital-station.png",
+        "Backgrounds/16x9/02-underwater-city.png", "Backgrounds/16x9/03-floating-islands.png",
+        "Backgrounds/16x9/04-canyon-library.png", "Backgrounds/16x9/05-alien-night-market.png",
+        "Backgrounds/16x9/06-crystal-sea.png", "Backgrounds/16x9/07-desert-clock-city.png",
+        "Backgrounds/16x9/08-orbit-greenhouse.png", "Backgrounds/16x9/09-upward-waterfall.png",
+        "Backgrounds/16x9/10-aurora-wasteland.png", "Backgrounds/16x9/11-lantern-tree.png",
+        "Backgrounds/16x9/12-moon-train.png", "Backgrounds/16x9/13-europa-greenhouse.png",
+        "Backgrounds/16x9/14-salt-windmills.png", "Backgrounds/16x9/15-mask-valley.png"
+    };
+    int activeControl;
+    int lastColumn;
+    bool downChangedBackground;
+    bool upChangedBackground;
+    int backgroundIndex;
+    Android.Media.ToneGenerator? tone;
+    Android.Graphics.Bitmap? currentBackgroundBitmap;
+    Android.Graphics.Bitmap? pendingBackgroundBitmap;
+    Android.Graphics.Bitmap? menuBlurBitmap;
+    bool settingsVisible;
+
+    protected override void OnCreate(Bundle? savedInstanceState)
+    {
+        base.OnCreate(savedInstanceState);
+        if (OperatingSystem.IsAndroidVersionAtLeast(33))
+        {
+            backCallback = new BackCallback(this);
+            OnBackInvokedDispatcher?.RegisterOnBackInvokedCallback(
+                Android.Window.IOnBackInvokedDispatcher.PriorityDefault, backCallback);
+        }
+        ActionBar?.Hide();
+        Window?.SetFlags(WindowManagerFlags.KeepScreenOn, WindowManagerFlags.KeepScreenOn);
+        preferences = new AppSettings(this);
+        backgroundIndex = Math.Clamp(preferences.BackgroundIndex, 0, homeBackgrounds.Length - 1);
+        try { tone = new Android.Media.ToneGenerator(Android.Media.Stream.Music, 48); } catch { }
+        BuildHome();
+        _ = CheckSmbAccess();
+    }
+
+    protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
+    {
+        base.OnActivityResult(requestCode, resultCode, data);
+        if (requestCode != ConfigFolderRequest) return;
+        if (resultCode != Result.Ok || data?.Data == null) return;
+        try
+        {
+            var flags = data.Flags & (ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission);
+            ContentResolver!.TakePersistableUriPermission(data.Data, flags);
+            preferences.ConfigFolderUri = data.Data.ToString();
+            _ = SyncAndLaunch();
+        }
+        catch (Exception ex)
+        {
+            Toast.MakeText(this, "Не вдалося зберегти доступ до папки: " + ex.Message, ToastLength.Long)?.Show();
+        }
+    }
+
+    public override void OnWindowFocusChanged(bool hasWindowFocus)
+    {
+        base.OnWindowFocusChanged(hasWindowFocus);
+        if (hasWindowFocus && preferredFocus != null)
+            preferredFocus.PostDelayed(() => preferredFocus?.RequestFocus(), 250);
+    }
+
+    protected override void OnResume()
+    {
+        base.OnResume();
+        preferredFocus?.PostDelayed(() => preferredFocus?.RequestFocus(), 500);
+    }
+
+    public override bool DispatchKeyEvent(KeyEvent? e)
+    {
+        if (settingsVisible && editingOverlay == null && e?.KeyCode is Keycode.DpadCenter or Keycode.Enter or Keycode.NumpadEnter
+            && CurrentFocus is TextView focused && (focused == host || focused == share || focused == username || focused == password || focused == remotePath))
+        {
+            if (e.Action == KeyEventActions.Down && e.RepeatCount == 0) focused.PerformClick();
+            return true;
+        }
+
+        if (!settingsVisible && mainControls.Count == 5 && e?.KeyCode == Keycode.DpadUp)
+        {
+            if (e.Action == KeyEventActions.Down)
+            {
+                if (e.RepeatCount == 0) upChangedBackground = false;
+                else if (!upChangedBackground)
+                {
+                    upChangedBackground = true;
+                    CycleHomeBackground(-1);
+                }
+                return true;
+            }
+            if (e.Action == KeyEventActions.Up)
+            {
+                if (!upChangedBackground && !e.IsCanceled)
+                    SelectMainControl(activeControl switch { 2 => 0, 3 => 1, 4 => 2 + lastColumn, _ => activeControl }, true);
+                return true;
+            }
+        }
+
+        if (!settingsVisible && mainControls.Count == 5 && e?.KeyCode == Keycode.DpadDown)
+        {
+            if (e.Action == KeyEventActions.Down)
+            {
+                if (e.RepeatCount == 0) downChangedBackground = false;
+                else if (!downChangedBackground)
+                {
+                    downChangedBackground = true;
+                    CycleHomeBackground(1);
+                }
+                return true;
+            }
+            if (e.Action == KeyEventActions.Up)
+            {
+                if (!downChangedBackground && !e.IsCanceled)
+                    SelectMainControl(activeControl switch { 0 => 2, 1 => 3, 2 or 3 => 4, _ => activeControl }, true);
+                return true;
+            }
+        }
+
+        if (!settingsVisible && e?.Action == KeyEventActions.Down)
+        {
+            if (e.KeyCode is Keycode.PageUp or Keycode.ButtonL1)
+            {
+                if (e.RepeatCount == 0) CycleHomeBackground(-1);
+                return true;
+            }
+            if (e.KeyCode is Keycode.PageDown or Keycode.ButtonR1)
+            {
+                if (e.RepeatCount == 0) CycleHomeBackground(1);
+                return true;
+            }
+        }
+
+        if (!settingsVisible && mainControls.Count == 5 && e?.Action == KeyEventActions.Down)
+        {
+            int next = activeControl;
+            switch (e.KeyCode)
+            {
+                case Keycode.DpadLeft: next = activeControl switch { 1 => 0, 3 => 2, _ => activeControl }; break;
+                case Keycode.DpadRight: next = activeControl switch { 0 => 1, 2 => 3, _ => activeControl }; break;
+                case Keycode.DpadUp: next = activeControl switch { 2 => 0, 3 => 1, 4 => 2 + lastColumn, _ => activeControl }; break;
+                case Keycode.DpadDown: next = activeControl switch { 0 => 2, 1 => 3, 2 or 3 => 4, _ => activeControl }; break;
+                case Keycode.DpadCenter:
+                case Keycode.Enter:
+                case Keycode.NumpadEnter:
+                    if (e.RepeatCount == 0) mainControls[activeControl].PerformClick();
+                    return true;
+                default: return base.DispatchKeyEvent(e);
+            }
+            SelectMainControl(next, true);
+            return true;
+        }
+        return base.DispatchKeyEvent(e);
+    }
+
+    protected override void OnDestroy()
+    {
+        if (OperatingSystem.IsAndroidVersionAtLeast(33) && backCallback != null)
+            OnBackInvokedDispatcher?.UnregisterOnBackInvokedCallback(backCallback);
+        backCallback?.Dispose();
+        backCallback = null;
+        currentBackgroundBitmap?.Recycle();
+        currentBackgroundBitmap = null;
+        tone?.Release();
+        tone?.Dispose();
+        tone = null;
+        base.OnDestroy();
+    }
+
+    void BuildHome()
+    {
+        settingsVisible = false;
+        settingsRoot = null;
+        status = null!;
+        mainControls.Clear();
+        var root = NewLayeredScreen(homeBackgrounds[backgroundIndex]);
+        menuBlurBitmap = pendingBackgroundBitmap == null ? null : MenuBackdrop.CreateBlurred(pendingBackgroundBitmap);
+        var screenWidth = Resources?.DisplayMetrics?.WidthPixels ?? 1;
+        var textWidth = (int)(screenWidth * .28f);
+        menuTitleSize = PixelTextView.FitMenuSize(this, HomeTitles, (int)(screenWidth * .043f), textWidth, (int)(screenWidth * .05f));
+        menuSubtitleSize = PixelTextView.FitMenuSize(this, HomeSubtitles, (int)(screenWidth * .026f), textWidth, (int)(screenWidth * .033f));
+        AddMenuButton(root, HomeTitles[0], Resource.Drawable.ic_menu_launch, .055f, .225f, .435f, .225f, () => LaunchRetroArch(false), subtitle: HomeSubtitles[0]);
+        AddMenuButton(root, HomeTitles[1], Resource.Drawable.ic_menu_config, .51f, .225f, .435f, .225f, () => _ = SyncAndLaunch(), subtitle: HomeSubtitles[1]);
+        AddMenuButton(root, HomeTitles[2], Resource.Drawable.ic_menu_roms, .055f, .47f, .435f, .225f, () => NotImplemented("Копіювання ROM-ів ще не реалізовано."), subtitle: HomeSubtitles[2]);
+        AddMenuButton(root, HomeTitles[3], Resource.Drawable.ic_menu_resources, .51f, .47f, .435f, .225f, () => NotImplemented("Копіювання ресурсів ще не реалізовано."), subtitle: HomeSubtitles[3]);
+        AddMenuButton(root, HomeTitles[4], Resource.Drawable.ic_menu_smb, .30f, .72f, .40f, .105f, () => BuildSmbSettings(), compact: true);
+        homeStatus = CreateSmbStatusView();
+        Place(root, homeStatus, .09f, .87f, .82f, .075f);
+        preferredFocus = mainControls[Math.Clamp(activeControl, 0, mainControls.Count - 1)];
+        ShowLayeredScreen(root);
+        preferredFocus.Post(() => preferredFocus?.RequestFocus());
+    }
+
+    void AddMenuButton(FrameLayout root, string description, int iconResource, float x, float y, float width, float height, Action action, bool compact = false, string? subtitle = null)
+    {
+        var button = new PixelMenuButton(this, iconResource, compact, description, subtitle, menuTitleSize, menuSubtitleSize, menuBlurBitmap, x, y, width, height) { Focusable = true, Clickable = true, ContentDescription = description };
+        var index = mainControls.Count;
+        mainControls.Add(button);
+        button.FocusChange += (_, e) =>
+        {
+            if (!e.HasFocus) return;
+            activeControl = index;
+            if (index < 4) lastColumn = index % 2;
+            PlayTone(Android.Media.Tone.PropBeep, 45);
+        };
+        button.Click += (_, _) => { PlayTone(Android.Media.Tone.PropBeep2, 65); action(); };
+        Place(root, button, x, y, width, height);
+    }
+
+    void CycleHomeBackground(int direction)
+    {
+        backgroundIndex = (backgroundIndex + direction + homeBackgrounds.Length) % homeBackgrounds.Length;
+        preferences.BackgroundIndex = backgroundIndex;
+        if (mainControls.Count == 5) BuildHome();
+        else ShowLayeredScreen(NewLayeredScreen(homeBackgrounds[backgroundIndex]));
+    }
+
+    FrameLayout NewLayeredScreen(string backgroundAsset)
+    {
+        var root = new FrameLayout(this) { Focusable = false, FocusableInTouchMode = false, DescendantFocusability = DescendantFocusability.AfterDescendants };
+        var background = new ImageView(this) { ImportantForAccessibility = ImportantForAccessibility.No };
+        using (var stream = Assets!.Open(backgroundAsset))
+            pendingBackgroundBitmap = Android.Graphics.BitmapFactory.DecodeStream(stream) ?? throw new InvalidOperationException($"Не вдалося відкрити фон {backgroundAsset}.");
+        background.SetImageBitmap(pendingBackgroundBitmap);
+        background.SetScaleType(ImageView.ScaleType.FitXy);
+        root.AddView(background, new FrameLayout.LayoutParams(-1, -1));
+        root.LayoutChange += (_, e) =>
+        {
+            if (e.Right > e.Left && e.Bottom > e.Top)
+                background.LayoutParameters = new FrameLayout.LayoutParams(e.Right - e.Left, e.Bottom - e.Top);
+        };
+        return root;
+    }
+
+    void ShowLayeredScreen(View root)
+    {
+        var previous = currentBackgroundBitmap;
+        SetContentView(root);
+        currentBackgroundBitmap = pendingBackgroundBitmap;
+        pendingBackgroundBitmap = null;
+        if (previous != null && !ReferenceEquals(previous, currentBackgroundBitmap)) previous.Recycle();
+    }
+
+    void SelectMainControl(int index, bool playSound)
+    {
+        if (mainControls.Count != 5) return;
+        if (index == activeControl && mainControls[index].HasFocus) return;
+        mainControls[index].RequestFocus();
+    }
+
+    GradientDrawable PixelPanel(Android.Graphics.Color fill, Android.Graphics.Color stroke)
+    {
+        var shape = new GradientDrawable();
+        shape.SetColor(fill);
+        shape.SetCornerRadius(0);
+        shape.SetStroke(Dp(2), stroke);
+        return shape;
+    }
+
+    void Place(FrameLayout root, View child, float x, float y, float width, float height)
+    {
+        root.AddView(child);
+        root.LayoutChange += (_, e) =>
+        {
+            var w = e.Right - e.Left; var h = e.Bottom - e.Top;
+            if (w <= 0 || h <= 0) return;
+            var lp = new FrameLayout.LayoutParams((int)(w * width), (int)(h * height));
+            lp.LeftMargin = (int)(w * x); lp.TopMargin = (int)(h * y);
+            child.LayoutParameters = lp;
+        };
+    }
+
+    int Dp(int value) => (int)(value * Resources!.DisplayMetrics!.Density + 0.5f);
+
+    Android.Graphics.Color Cyan => Android.Graphics.Color.Rgb(35, 235, 218);
+
+    void PlayTone(Android.Media.Tone toneType, int durationMs)
+    {
+        try { tone?.StartTone(toneType, durationMs); } catch { }
+    }
+
+    void NotImplemented(string message)
+    {
+        PlayTone(Android.Media.Tone.PropNack, 90);
+        Toast.MakeText(this, message, ToastLength.Short)?.Show();
+    }
+
+    bool HandleBack()
+    {
+        if (editingOverlay != null) { CloseFieldEditor(); return true; }
+        if (settingsVisible) { SaveSettings(false); BuildHome(); return true; }
+        return false;
+    }
+
+    BackCallback? backCallback;
+
+    sealed class BackCallback : Java.Lang.Object, Android.Window.IOnBackInvokedCallback
+    {
+        readonly MainActivity activity;
+        public BackCallback(MainActivity activity) => this.activity = activity;
+        public void OnBackInvoked()
+        {
+            if (!activity.HandleBack()) activity.Finish();
+        }
+    }
+
+    // Android versions before 33 use the legacy back callback.
+#pragma warning disable CA1422
+    public override void OnBackPressed()
+    {
+        if (!HandleBack()) base.OnBackPressed();
+    }
+#pragma warning restore CA1422
+}

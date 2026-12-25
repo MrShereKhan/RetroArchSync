@@ -8,7 +8,7 @@
     <ApplicationId>com.illia.retrogamessync</ApplicationId>
     <ApplicationVersion>1</ApplicationVersion>
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
-    <TargetSdkVersion>34</TargetSdkVersion>
+    <TargetSdkVersion>36</TargetSdkVersion>
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
     <!--
       Enables trim analyzers and full trimming during Release mode.

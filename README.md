@@ -9,6 +9,14 @@ Android TV app for Homatics Box R 4K Plus to launch RetroArch and manage configu
 - Edit and test SMB connection settings in the app.
 - Copy ROMs and RetroArch assets are planned UI actions and are not implemented yet.
 
+## Project structure
+
+- `Activities/` contains the Android activity, home navigation, SMB settings UI and RetroArch integration.
+- `Services/` contains persistent settings, SMB connection data and the SMB client.
+- `UI/` contains reusable pixel controls and background rendering.
+- `Assets/` contains the backgrounds and font used at runtime.
+- `Resources/` contains Android launcher and menu icons and string resources.
+
 ## Build
 
 Requires the .NET 10 Android workload, Android SDK, and a supported JDK.

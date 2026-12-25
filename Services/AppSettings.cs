@@ -1,0 +1,41 @@
+using Android.Content;
+using Android.OS;
+
+namespace RetroArchSync;
+
+sealed class AppSettings
+{
+    readonly ISharedPreferences preferences;
+
+    public AppSettings(Context context)
+    {
+        preferences = context.GetSharedPreferences("settings", FileCreationMode.Private)!;
+    }
+
+    public int BackgroundIndex
+    {
+        get => preferences.GetInt("backgroundIndex", 0);
+        set => preferences.Edit()!.PutInt("backgroundIndex", value)!.Apply();
+    }
+
+    public string? ConfigFolderUri
+    {
+        get => preferences.GetString("configFolderUri", null);
+        set => preferences.Edit()!.PutString("configFolderUri", value)!.Apply();
+    }
+
+    public SmbConnection LoadSmb() => new(
+        preferences.GetString("host", "")?.Trim() ?? "",
+        preferences.GetString("share", "")?.Trim() ?? "",
+        preferences.GetString("username", "")?.Trim() ?? "",
+        preferences.GetString("password", "") ?? "",
+        preferences.GetString("path", "Configs/RetroArch-master.cfg")?.Trim() ?? "");
+
+    public void SaveSmb(SmbConnection connection) => preferences.Edit()!
+        .PutString("host", connection.Host)!
+        .PutString("share", connection.Share)!
+        .PutString("username", connection.Username)!
+        .PutString("password", connection.Password)!
+        .PutString("path", connection.Path)!
+        .Apply();
+}
