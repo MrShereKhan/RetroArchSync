@@ -25,7 +25,7 @@ public class MainActivity : Activity
     TextView status = null!;
     FrameLayout testButton = null!, saveButton = null!;
     View? preferredFocus;
-    readonly List<(FrameLayout Button, PixelFocusFrame Frame)> mainControls = new();
+    readonly List<PixelMenuButton> mainControls = new();
     readonly string[] homeBackgrounds =
     {
         "Backgrounds/16x9/00-home-background.png", "Backgrounds/16x9/01-orbital-station.png",
@@ -38,6 +38,8 @@ public class MainActivity : Activity
         "Backgrounds/16x9/14-salt-windmills.png", "Backgrounds/16x9/15-mask-valley.png"
     };
     int activeControl;
+    int lastColumn;
+    bool downChangedBackground;
     int backgroundIndex;
     Android.Media.ToneGenerator? tone;
     Android.Graphics.Bitmap? currentBackgroundBitmap;
@@ -93,16 +95,36 @@ public class MainActivity : Activity
 
     public override bool DispatchKeyEvent(KeyEvent? e)
     {
-        if (!settingsVisible && mainControls.Count == 0 && e?.Action == KeyEventActions.Down)
+        if (!settingsVisible && mainControls.Count == 5 && e?.KeyCode == Keycode.DpadDown)
         {
-            if (e.KeyCode == Keycode.DpadUp)
+            if (e.Action == KeyEventActions.Down)
             {
-                CycleHomeBackground(-1);
+                if (e.RepeatCount == 0) downChangedBackground = false;
+                else if (!downChangedBackground)
+                {
+                    downChangedBackground = true;
+                    CycleHomeBackground(1);
+                }
                 return true;
             }
-            if (e.KeyCode == Keycode.DpadDown)
+            if (e.Action == KeyEventActions.Up)
             {
-                CycleHomeBackground(1);
+                if (!downChangedBackground && !e.IsCanceled)
+                    SelectMainControl(activeControl switch { 0 => 2, 1 => 3, 2 or 3 => 4, _ => activeControl }, true);
+                return true;
+            }
+        }
+
+        if (!settingsVisible && e?.Action == KeyEventActions.Down)
+        {
+            if (e.KeyCode is Keycode.PageUp or Keycode.ButtonL1)
+            {
+                if (e.RepeatCount == 0) CycleHomeBackground(-1);
+                return true;
+            }
+            if (e.KeyCode is Keycode.PageDown or Keycode.ButtonR1)
+            {
+                if (e.RepeatCount == 0) CycleHomeBackground(1);
                 return true;
             }
         }
@@ -112,14 +134,14 @@ public class MainActivity : Activity
             int next = activeControl;
             switch (e.KeyCode)
             {
-                case Keycode.DpadLeft: next = activeControl switch { 0 => 3, 1 => 0, 2 => 0, 3 => 2, _ => 3 }; break;
-                case Keycode.DpadRight: next = activeControl switch { 0 => 1, 1 => 0, 2 => 3, 3 => 2, _ => 2 }; break;
-                case Keycode.DpadUp: next = activeControl switch { 0 => 4, 1 => 4, 2 => 0, 3 => 1, _ => 2 }; break;
-                case Keycode.DpadDown: next = activeControl switch { 0 => 2, 1 => 3, 2 => 4, 3 => 4, _ => 0 }; break;
+                case Keycode.DpadLeft: next = activeControl switch { 1 => 0, 3 => 2, _ => activeControl }; break;
+                case Keycode.DpadRight: next = activeControl switch { 0 => 1, 2 => 3, _ => activeControl }; break;
+                case Keycode.DpadUp: next = activeControl switch { 2 => 0, 3 => 1, 4 => 2 + lastColumn, _ => activeControl }; break;
+                case Keycode.DpadDown: next = activeControl switch { 0 => 2, 1 => 3, 2 or 3 => 4, _ => activeControl }; break;
                 case Keycode.DpadCenter:
                 case Keycode.Enter:
                 case Keycode.NumpadEnter:
-                    mainControls[activeControl].Button.PerformClick();
+                    if (e.RepeatCount == 0) mainControls[activeControl].PerformClick();
                     return true;
                 default: return base.DispatchKeyEvent(e);
             }
@@ -143,14 +165,37 @@ public class MainActivity : Activity
         settingsVisible = false;
         mainControls.Clear();
         var root = NewLayeredScreen(homeBackgrounds[backgroundIndex]);
-        preferredFocus = null;
+        AddEmptyMenuButton(root, "Запустити", .055f, .225f, .435f, .225f, () => LaunchRetroArch(false));
+        AddEmptyMenuButton(root, "Тестовий конфіг", .51f, .225f, .435f, .225f, () => _ = SyncAndLaunch());
+        AddEmptyMenuButton(root, "Копіювати ROM-и", .055f, .47f, .435f, .225f, () => NotImplemented("Копіювання ROM-ів ще не реалізовано."));
+        AddEmptyMenuButton(root, "Ресурси RetroArch", .51f, .47f, .435f, .225f, () => NotImplemented("Копіювання ресурсів ще не реалізовано."));
+        AddEmptyMenuButton(root, "Налаштування SMB", .30f, .72f, .40f, .105f, () => BuildSmbSettings());
+        preferredFocus = mainControls[Math.Clamp(activeControl, 0, mainControls.Count - 1)];
         ShowLayeredScreen(root);
+        preferredFocus.Post(() => preferredFocus?.RequestFocus());
+    }
+
+    void AddEmptyMenuButton(FrameLayout root, string description, float x, float y, float width, float height, Action action)
+    {
+        var button = new PixelMenuButton(this) { Focusable = true, Clickable = true, ContentDescription = description };
+        var index = mainControls.Count;
+        mainControls.Add(button);
+        button.FocusChange += (_, e) =>
+        {
+            if (!e.HasFocus) return;
+            activeControl = index;
+            if (index < 4) lastColumn = index % 2;
+            PlayTone(Android.Media.Tone.PropBeep, 45);
+        };
+        button.Click += (_, _) => { PlayTone(Android.Media.Tone.PropBeep2, 65); action(); };
+        Place(root, button, x, y, width, height);
     }
 
     void CycleHomeBackground(int direction)
     {
         backgroundIndex = (backgroundIndex + direction + homeBackgrounds.Length) % homeBackgrounds.Length;
-        ShowLayeredScreen(NewLayeredScreen(homeBackgrounds[backgroundIndex]));
+        if (mainControls.Count == 5) BuildHome();
+        else ShowLayeredScreen(NewLayeredScreen(homeBackgrounds[backgroundIndex]));
     }
 
     FrameLayout NewLayeredScreen(string backgroundAsset)
@@ -239,7 +284,6 @@ public class MainActivity : Activity
         image.SetImageResource(imageResource); image.SetScaleType(ImageView.ScaleType.FitXy);
         layer.AddView(image, new FrameLayout.LayoutParams(-1, -1));
         var focusFrame = SetFocusFrame(layer);
-        if (!settingsVisible) mainControls.Add((layer, focusFrame));
         layer.FocusChange += (_, e) => { if (e.HasFocus) PlayTone(Android.Media.Tone.PropBeep, 45); };
         layer.Click += (_, _) => { PlayTone(Android.Media.Tone.PropBeep2, 65); action(); };
         Place(root, layer, x, y, width, height);
@@ -257,10 +301,8 @@ public class MainActivity : Activity
     void SelectMainControl(int index, bool playSound)
     {
         if (mainControls.Count != 5) return;
-        activeControl = (index + mainControls.Count) % mainControls.Count;
-        for (var i = 0; i < mainControls.Count; i++)
-            mainControls[i].Frame.Visibility = i == activeControl ? ViewStates.Visible : ViewStates.Invisible;
-        if (playSound) PlayTone(Android.Media.Tone.PropBeep, 45);
+        if (index == activeControl && mainControls[index].HasFocus) return;
+        mainControls[index].RequestFocus();
     }
 
     static void LinkFocus(View view, View? left = null, View? right = null, View? up = null, View? down = null)
