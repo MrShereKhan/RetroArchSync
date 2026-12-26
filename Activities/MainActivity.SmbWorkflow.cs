@@ -18,6 +18,7 @@ public partial class MainActivity
         {
             smbCheckVersion++;
             checkingConnection = null;
+            configFileReady = false;
             if (testButton != null) testButton.Enabled = true;
             SetSmbStatus("Параметри змінено. Перевір з’єднання.", null);
         }
@@ -33,6 +34,10 @@ public partial class MainActivity
     async Task CheckSmbAccess(bool playSound = false)
     {
         var connection = preferences.LoadSmb();
+        if (checkingConnection == connection) return;
+        configFileReady = false;
+        smbStatusAvailable = null;
+        RefreshConfigAvailability();
         if (!connection.Complete)
         {
             SetSmbStatus("Заповни всі поля SMB для перевірки доступу.", null);
@@ -43,7 +48,6 @@ public partial class MainActivity
             SetSmbStatus("Вкажи коректну IP-адресу сервера.", false);
             return;
         }
-        if (checkingConnection == connection) return;
         var version = ++smbCheckVersion;
         checkingConnection = connection;
         if (testButton != null) testButton.Enabled = false;
@@ -53,6 +57,18 @@ public partial class MainActivity
             await Task.Run(() => SmbClientService.ProbeSmb(connection.Host, connection.Share, connection.Username, connection.Password));
             if (version != smbCheckVersion) return;
             SetSmbStatus("З’єднання встановлено. Ресурс доступний.", true);
+            try
+            {
+                await Task.Run(() => SmbClientService.DownloadSmb(connection.Host, connection.Share,
+                    connection.Path, connection.Username, connection.Password));
+                if (version != smbCheckVersion) return;
+                configFileReady = true;
+            }
+            catch (Exception ex)
+            {
+                Android.Util.Log.Warn("RetroArchSync", "Config check: " + ex.GetType().Name);
+            }
+            RefreshConfigAvailability();
             if (playSound) PlayTone(Android.Media.Tone.PropAck, 100);
         }
         catch (SmbUserException ex)
@@ -75,6 +91,7 @@ public partial class MainActivity
             {
                 checkingConnection = null;
                 if (testButton != null) testButton.Enabled = true;
+                RefreshConfigAvailability();
             }
         }
     }

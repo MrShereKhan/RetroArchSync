@@ -13,7 +13,7 @@ public partial class MainActivity
         {
             var intent = new Intent();
             intent.SetClassName("com.retroarch", "com.retroarch.browser.retroactivity.RetroActivityFuture");
-            if (useConfig) intent.PutExtra("CONFIGFILE", ConfigPath);
+            if (useConfig) intent.PutExtra("CONFIGFILE", preferences.LoadDestination().FullPath);
             intent.AddFlags(ActivityFlags.NewTask | ActivityFlags.ClearTop);
             StartActivity(intent);
         }
@@ -29,20 +29,26 @@ public partial class MainActivity
         var u = connection.Username;
         var pw = connection.Password;
         var configFolder = preferences.ConfigFolderUri;
-        if (string.IsNullOrWhiteSpace(configFolder))
+        var destination = preferences.LoadDestination();
+        if (!HasConfigFolderAccess())
         {
-            var pick = new Intent(Intent.ActionOpenDocumentTree);
-            pick.AddFlags(ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission | ActivityFlags.GrantPersistableUriPermission);
-            StartActivityForResult(pick, ConfigFolderRequest);
-            Toast.MakeText(this, "Вибери папку RetroArch/config. Це потрібно один раз.", ToastLength.Long)?.Show();
+            Toast.MakeText(this, "Надай доступ до папки в налаштуваннях SMB.", ToastLength.Long)?.Show();
             return;
         }
         try
         {
             if (!IPAddress.TryParse(h, out _)) throw new Exception("Перевір IP у налаштуваннях SMB.");
             var bytes = await Task.Run(() => SmbClientService.DownloadSmb(h, s, p, u, pw));
-            var folderUri = Android.Net.Uri.Parse(configFolder) ?? throw new Exception("Некоректна адреса папки.");
-            WriteConfigToSelectedFolder(folderUri, bytes, "RetroArch-master.cfg");
+            if (HasDirectConfigAccess())
+            {
+                Directory.CreateDirectory(destination.NormalizedDirectory);
+                File.WriteAllBytes(destination.FullPath, bytes);
+            }
+            else
+            {
+                var folderUri = Android.Net.Uri.Parse(configFolder!) ?? throw new Exception("Некоректна адреса папки.");
+                WriteConfigToSelectedFolder(folderUri, bytes, destination.FileName);
+            }
             Toast.MakeText(this, $"Конфіг синхронізовано ({bytes.Length:N0} байт).", ToastLength.Short)?.Show();
             LaunchRetroArch(true);
         }

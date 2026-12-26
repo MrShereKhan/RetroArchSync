@@ -11,16 +11,19 @@ namespace RetroArchSync;
 public partial class MainActivity
 {
     TextView host = null!, share = null!, username = null!, password = null!, remotePath = null!;
+    TextView configDirectory = null!;
     FrameLayout? settingsRoot, editingOverlay;
     EditText? fieldEditor;
     TextView? editingSource;
     FrameLayout testButton = null!;
+    bool openBrowserAfterPermission;
 
     void BuildSmbSettings()
     {
         settingsVisible = true;
         homeStatus = null;
         var connection = preferences.LoadSmb();
+        var destination = preferences.LoadDestination();
         var root = NewLayeredScreen(homeBackgrounds[backgroundIndex]);
         settingsRoot = root;
         var blur = pendingBackgroundBitmap == null ? null : MenuBackdrop.CreateBlurred(pendingBackgroundBitmap);
@@ -37,13 +40,15 @@ public partial class MainActivity
         share = AddField(form, "SMB-ресурс", connection.Share, InputTypes.ClassText);
         username = AddField(form, "Користувач", connection.Username, InputTypes.ClassText);
         password = AddField(form, "Пароль", connection.Password, InputTypes.ClassText | InputTypes.TextVariationPassword);
-        remotePath = AddField(form, "Файл конфіга", connection.Path, InputTypes.ClassText);
+        remotePath = AddField(form, "Конфіг SMB", connection.Path, InputTypes.ClassText);
+        configDirectory = AddField(form, "Локальна папка", destination.DirectoryPath, InputTypes.ClassText, ChooseConfigFolder);
         Place(root, panel, .09f, .17f, .82f, .56f);
 
         AddSettingsAction(root, blur, "Назад", .09f, .035f, .20f, .10f,
             () => { SaveSettings(false); BuildHome(); }, backArrow: true);
-        testButton = AddSettingsAction(root, blur, "Перевірити з’єднання", .30f, .75f, .40f, .10f,
+        testButton = AddSettingsAction(root, blur, "Перевірити SMB", .09f, .75f, .39f, .10f,
             () => _ = TestConnection());
+        AddSettingsAction(root, blur, "Вибрати папку", .52f, .75f, .39f, .10f, ChooseConfigFolder);
         status = CreateSmbStatusView();
         Place(root, status, .09f, .87f, .82f, .075f);
         testButton.Enabled = checkingConnection == null;
@@ -51,6 +56,41 @@ public partial class MainActivity
         preferredFocus = host;
         ShowLayeredScreen(root);
         _ = CheckSmbAccess();
+    }
+
+    void ChooseConfigFolder()
+    {
+        if (OperatingSystem.IsAndroidVersionAtLeast(30) && Android.OS.Environment.IsExternalStorageManager)
+        {
+            BrowseConfigDirectory();
+            return;
+        }
+        if (!OperatingSystem.IsAndroidVersionAtLeast(30))
+        {
+            Toast.MakeText(this, "Для провідника потрібен доступ до файлів.", ToastLength.Long)?.Show();
+            return;
+        }
+        try
+        {
+            var access = new Intent("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION",
+                Android.Net.Uri.Parse("package:" + PackageName));
+            openBrowserAfterPermission = true;
+            StartActivity(access);
+            Toast.MakeText(this, "Дозволь доступ до файлів для вибору папки.", ToastLength.Long)?.Show();
+        }
+        catch (ActivityNotFoundException)
+        {
+            openBrowserAfterPermission = false;
+            Toast.MakeText(this, "ТВ не підтримує надання доступу до файлів.", ToastLength.Long)?.Show();
+        }
+    }
+
+    void SelectConfigDirectory(string directory)
+    {
+        preferences.SaveDestinationDirectory(directory);
+        if (configDirectory != null) configDirectory.Text = directory;
+        RefreshConfigAvailability();
+        Toast.MakeText(this, "Шлях конфіга збережено.", ToastLength.Short)?.Show();
     }
 
     TextView CreateSmbStatusView()
@@ -107,7 +147,7 @@ public partial class MainActivity
         return layer;
     }
 
-    TextView AddField(LinearLayout parent, string label, string value, InputTypes inputType)
+    TextView AddField(LinearLayout parent, string label, string value, InputTypes inputType, Action? choose = null)
     {
         var screenWidth = Resources?.DisplayMetrics?.WidthPixels ?? 1;
         var row = new LinearLayout(this) { Orientation = Android.Widget.Orientation.Horizontal };
@@ -130,7 +170,11 @@ public partial class MainActivity
             edit.SetPadding(Dp(10), 0, Dp(10), 0);
             if (e.HasFocus) PlayTone(Android.Media.Tone.PropBeep, 45);
         };
-        edit.Click += (_, _) => OpenFieldEditor(edit, label, inputType);
+        edit.Click += (_, _) =>
+        {
+            if (choose != null) choose();
+            else OpenFieldEditor(edit, label, inputType);
+        };
         var editLayout = new LinearLayout.LayoutParams(0, -1, 1);
         editLayout.TopMargin = Dp(3); editLayout.BottomMargin = Dp(3);
         row.AddView(edit, editLayout);

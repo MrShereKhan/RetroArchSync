@@ -24,6 +24,17 @@ sealed class AppSettings
         set => preferences.Edit()!.PutString("configFolderUri", value)!.Apply();
     }
 
+    public ConfigDestination LoadDestination()
+    {
+        var directory = preferences.GetString("configDirectory", ConfigDestination.Default.DirectoryPath) ?? "";
+        var remotePath = LoadSmb().Path.Replace('\\', '/');
+        var fileName = remotePath.Split('/').LastOrDefault() ?? "";
+        return new ConfigDestination(directory, fileName);
+    }
+
+    public void SaveDestinationDirectory(string directory) =>
+        preferences.Edit()!.PutString("configDirectory", directory)!.Apply();
+
     public SmbConnection LoadSmb() => new(
         preferences.GetString("host", "")?.Trim() ?? "",
         preferences.GetString("share", "")?.Trim() ?? "",

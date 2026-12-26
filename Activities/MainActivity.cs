@@ -13,11 +13,12 @@ public partial class MainActivity : Activity
 {
     AppSettings preferences = null!;
     const int ConfigFolderRequest = 43;
-    const string ConfigPath = "/storage/emulated/0/RetroArch/config/RetroArch-master.cfg";
     TextView status = null!;
     TextView? homeStatus;
     string smbStatusText = "Заповни налаштування SMB для перевірки доступу.";
     bool? smbStatusAvailable;
+    bool configFileReady;
+    bool configFolderReady;
     int smbCheckVersion;
     SmbConnection? checkingConnection;
     View? preferredFocus;
@@ -62,7 +63,6 @@ public partial class MainActivity : Activity
         backgroundIndex = Math.Clamp(preferences.BackgroundIndex, 0, homeBackgrounds.Length - 1);
         try { tone = new Android.Media.ToneGenerator(Android.Media.Stream.Music, 48); } catch { }
         BuildHome();
-        _ = CheckSmbAccess();
     }
 
     protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
@@ -72,10 +72,18 @@ public partial class MainActivity : Activity
         if (resultCode != Result.Ok || data?.Data == null) return;
         try
         {
+            var folderId = Android.Provider.DocumentsContract.GetTreeDocumentId(data.Data);
+            var parts = folderId?.Split(':', 2);
+            if (parts == null || parts.Length != 2 || string.IsNullOrWhiteSpace(parts[0]))
+            {
+                Toast.MakeText(this, "Цю папку неможливо використати для запуску RetroArch.", ToastLength.Long)?.Show();
+                return;
+            }
             var flags = data.Flags & (ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantWriteUriPermission);
             ContentResolver!.TakePersistableUriPermission(data.Data, flags);
             preferences.ConfigFolderUri = data.Data.ToString();
-            _ = SyncAndLaunch();
+            var root = parts[0] == "primary" ? "/storage/emulated/0" : "/storage/" + parts[0];
+            SelectConfigDirectory(root + "/" + parts[1]);
         }
         catch (Exception ex)
         {
@@ -93,13 +101,24 @@ public partial class MainActivity : Activity
     protected override void OnResume()
     {
         base.OnResume();
+        EnsureDirectConfigDirectory();
+        if (preferences != null) RefreshConfigAvailability();
+        if (openBrowserAfterPermission)
+        {
+            openBrowserAfterPermission = false;
+            if (OperatingSystem.IsAndroidVersionAtLeast(30) && Android.OS.Environment.IsExternalStorageManager)
+                BrowseConfigDirectory();
+            else Toast.MakeText(this, "Доступ до файлів не надано.", ToastLength.Long)?.Show();
+        }
         preferredFocus?.PostDelayed(() => preferredFocus?.RequestFocus(), 500);
+        if (preferences != null) _ = CheckSmbAccess();
     }
 
     public override bool DispatchKeyEvent(KeyEvent? e)
     {
         if (settingsVisible && editingOverlay == null && e?.KeyCode is Keycode.DpadCenter or Keycode.Enter or Keycode.NumpadEnter
-            && CurrentFocus is TextView focused && (focused == host || focused == share || focused == username || focused == password || focused == remotePath))
+            && CurrentFocus is TextView focused && (focused == host || focused == share || focused == username || focused == password
+                || focused == remotePath || focused == configDirectory))
         {
             if (e.Action == KeyEventActions.Down && e.RepeatCount == 0) focused.PerformClick();
             return true;
@@ -197,6 +216,7 @@ public partial class MainActivity : Activity
 
     void BuildHome()
     {
+        EnsureDirectConfigDirectory();
         settingsVisible = false;
         settingsRoot = null;
         status = null!;
@@ -217,6 +237,8 @@ public partial class MainActivity : Activity
         preferredFocus = mainControls[Math.Clamp(activeControl, 0, mainControls.Count - 1)];
         ShowLayeredScreen(root);
         preferredFocus.Post(() => preferredFocus?.RequestFocus());
+        RefreshConfigAvailability();
+        _ = CheckSmbAccess();
     }
 
     void AddMenuButton(FrameLayout root, string description, int iconResource, float x, float y, float width, float height, Action action, bool compact = false, string? subtitle = null)
@@ -233,6 +255,93 @@ public partial class MainActivity : Activity
         };
         button.Click += (_, _) => { PlayTone(Android.Media.Tone.PropBeep2, 65); action(); };
         Place(root, button, x, y, width, height);
+    }
+
+    void RefreshConfigAvailability()
+    {
+        configFolderReady = HasConfigFolderAccess();
+        if (mainControls.Count != 5 || settingsVisible) return;
+        SetMenuAvailable(1, smbStatusAvailable == true && configFileReady && configFolderReady);
+        // Copy destinations and workflows are not implemented yet.
+        SetMenuAvailable(2, false);
+        SetMenuAvailable(3, false);
+        if (smbStatusAvailable == true)
+        {
+            if (homeStatus != null) homeStatus.Text = !configFileReady ? "Файл конфіга SMB недоступний."
+                : !configFolderReady ? "Перевір локальну папку й доступ у налаштуваннях SMB."
+                : "SMB і конфіг готові до запуску.";
+        }
+    }
+
+    void SetMenuAvailable(int index, bool available)
+    {
+        var button = mainControls[index];
+        button.Enabled = available;
+        button.Focusable = available;
+        button.Clickable = available;
+        button.Alpha = available ? 1f : .45f;
+        if (!available && activeControl == index)
+        {
+            activeControl = 0;
+            preferredFocus = mainControls[0];
+            preferredFocus.RequestFocus();
+        }
+    }
+
+    bool HasConfigFolderAccess()
+    {
+        var destination = preferences.LoadDestination();
+        if (!destination.Valid) return false;
+        if (HasDirectConfigAccess()) return true;
+        var saved = preferences.ConfigFolderUri;
+        if (string.IsNullOrWhiteSpace(saved)) return false;
+        try
+        {
+            var uri = Android.Net.Uri.Parse(saved);
+            if (uri == null || !string.Equals(Android.Provider.DocumentsContract.GetTreeDocumentId(uri),
+                    destination.DocumentId, StringComparison.OrdinalIgnoreCase)) return false;
+            if (!ContentResolver!.PersistedUriPermissions.Any(p => p.Uri?.ToString() == saved && p.IsWritePermission && p.IsReadPermission))
+                return false;
+            var document = Android.Provider.DocumentsContract.BuildDocumentUriUsingTree(uri,
+                Android.Provider.DocumentsContract.GetTreeDocumentId(uri));
+            if (document == null) return false;
+            using var cursor = ContentResolver.Query(document, new[] { "mime_type", "flags" }, null, null, null);
+            return cursor != null && cursor.MoveToFirst()
+                && cursor.GetString(0) == "vnd.android.document/directory"
+                && (cursor.GetInt(1) & 8) != 0;
+        }
+        catch { return false; }
+    }
+
+    bool HasDirectConfigAccess()
+    {
+        var destination = preferences.LoadDestination();
+        return destination.Valid && OperatingSystem.IsAndroidVersionAtLeast(30)
+            && Android.OS.Environment.IsExternalStorageManager
+            && Directory.Exists(destination.NormalizedDirectory) && CanWriteConfigDirectory();
+    }
+
+    bool CanWriteConfigDirectory()
+    {
+        using var directory = new Java.IO.File(preferences.LoadDestination().NormalizedDirectory);
+        return directory.CanWrite();
+    }
+
+    bool EnsureDirectConfigDirectory()
+    {
+        var destination = preferences.LoadDestination();
+        if (!destination.Valid || !OperatingSystem.IsAndroidVersionAtLeast(30) || !Android.OS.Environment.IsExternalStorageManager)
+            return false;
+        try
+        {
+            Directory.CreateDirectory(destination.NormalizedDirectory);
+            return CanWriteConfigDirectory();
+        }
+        catch (Exception ex)
+        {
+            Android.Util.Log.Warn("RetroArchSync", "Config directory: " + ex.GetType().Name);
+            return false;
+        }
     }
 
     void CycleHomeBackground(int direction)
@@ -272,6 +381,13 @@ public partial class MainActivity : Activity
     void SelectMainControl(int index, bool playSound)
     {
         if (mainControls.Count != 5) return;
+        if (!mainControls[index].Enabled)
+        {
+            if (index is 2 or 3 && activeControl is 0 or 1) index = 4;
+            else if (index is 2 or 3 && activeControl == 4) index = lastColumn;
+            else return;
+        }
+        if (!mainControls[index].Enabled) return;
         if (index == activeControl && mainControls[index].HasFocus) return;
         mainControls[index].RequestFocus();
     }
@@ -315,6 +431,7 @@ public partial class MainActivity : Activity
 
     bool HandleBack()
     {
+        if (browserVisible) { BrowserBack(); return true; }
         if (editingOverlay != null) { CloseFieldEditor(); return true; }
         if (settingsVisible) { SaveSettings(false); BuildHome(); return true; }
         return false;
