@@ -69,7 +69,7 @@ public partial class MainActivity
         Place(root, panel, .04f, .035f, .92f, .93f);
         var width = Resources?.DisplayMetrics?.WidthPixels ?? 1;
         var height = Resources?.DisplayMetrics?.HeightPixels ?? 1;
-        var title = new PixelTextView(this, browserSelectFile ? "Вибір конфіга" : "Вибір папки", Color.Rgb(255, 250, 235), (int)(width * .039f));
+        var title = new PixelTextView(this, romDirectoryBrowsing ? "Папка призначення ROM" : browserSelectFile ? "Вибір конфіга" : "Вибір папки", Color.Rgb(255, 250, 235), (int)(width * .039f));
         Place(root, title, .065f, .055f, .7f, .065f);
         var breadcrumb = new PixelTextView(this, remoteEntries != null ? preferences.LoadSmb().Share + "/" + directory : directory ?? "Сховища", Color.Rgb(135, 244, 189), (int)(width * .024f));
         breadcrumb.Ellipsize = TextUtils.TruncateAt.Middle;
@@ -246,6 +246,13 @@ public partial class MainActivity
         smbBrowseVersion++;
         browserVisible = false;
         browserPath = null;
+        if (romDirectoryBrowsing)
+        {
+            romDirectoryBrowsing = false;
+            if (romDirectoryChosen || romPickerFromPlatforms) _ = ShowRomPlatforms();
+            else BuildHome();
+            return;
+        }
         BuildSmbSettings();
     }
 

@@ -10,7 +10,7 @@ sealed class SmbUserException : Exception
     public SmbUserException(string message, string diagnostic) : base(message) => Diagnostic = diagnostic;
 }
 
-static class SmbClientService
+static partial class SmbClientService
 {
     public static List<(string Name, bool Folder)> ListDirectory(SmbConnection connection, string path)
     {

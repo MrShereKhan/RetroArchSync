@@ -102,6 +102,13 @@ public partial class MainActivity
 
     void SelectConfigDirectory(string directory)
     {
+        if (romDirectoryBrowsing)
+        {
+            preferences.RomDirectory = directory;
+            romDirectoryChosen = true;
+            romDestinationConfirmed = true;
+            return;
+        }
         preferences.SaveDestinationDirectory(directory);
         RefreshConfigAvailability();
         Toast.MakeText(this, "Шлях конфіга збережено.", ToastLength.Short)?.Show();

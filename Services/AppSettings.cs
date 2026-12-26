@@ -20,6 +20,21 @@ sealed class AppSettings
 
     public string? GetFocus(string screen) => preferences.GetString("focus." + screen, null);
 
+    public string[] LoadRomPlatforms()
+    {
+        try { return System.Text.Json.JsonSerializer.Deserialize(preferences.GetString("romPlatforms", "[]") ?? "[]", RomJsonContext.Default.StringArray) ?? []; }
+        catch (System.Text.Json.JsonException) { return []; }
+    }
+
+    public string RomDirectory
+    {
+        get => preferences.GetString("romDirectory", "/storage/emulated/0/RetroArch/Downloads") ?? "/storage/emulated/0/RetroArch/Downloads";
+        set => preferences.Edit()!.PutString("romDirectory", value)!.Apply();
+    }
+
+    public void SaveRomPlatforms(IEnumerable<string> names) => preferences.Edit()!
+        .PutString("romPlatforms", System.Text.Json.JsonSerializer.Serialize(names.ToArray(), RomJsonContext.Default.StringArray))!.Apply();
+
     public void SaveFocus(string screen, string element) =>
         preferences.Edit()!.PutString("focus." + screen, element)!.Apply();
 

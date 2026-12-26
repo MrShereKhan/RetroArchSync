@@ -108,6 +108,14 @@ public partial class MainActivity : Activity
     protected override void OnResume()
     {
         base.OnResume();
+        if (romPermissionPending)
+        {
+            romPermissionPending = false;
+            if (OperatingSystem.IsAndroidVersionAtLeast(30) && Android.OS.Environment.IsExternalStorageManager)
+                OpenRomDirectoryPicker(romPickerFromPlatforms);
+            else if (romPickerFromPlatforms) _ = ShowRomPlatforms();
+            else BuildHome();
+        }
         EnsureDirectConfigDirectory();
         if (preferences != null) RefreshConfigAvailability();
         if (openBrowserAfterPermission)
@@ -174,7 +182,7 @@ public partial class MainActivity : Activity
             }
         }
 
-        if (!settingsVisible && e?.Action == KeyEventActions.Down)
+        if (!settingsVisible && !romScreenVisible && !browserVisible && e?.Action == KeyEventActions.Down)
         {
             if (e.KeyCode is Keycode.PageUp or Keycode.ButtonL1)
             {
@@ -226,6 +234,7 @@ public partial class MainActivity : Activity
 
     void BuildHome()
     {
+        romScreenVisible = false;
         EnsureDirectConfigDirectory();
         pendingHomeFocus = int.TryParse(preferences.GetFocus("home"), out var saved) && saved is >= 0 and < 5
             ? saved : Math.Clamp(activeControl, 0, 4);
@@ -241,7 +250,7 @@ public partial class MainActivity : Activity
         menuSubtitleSize = PixelTextView.FitMenuSize(this, HomeSubtitles, (int)(screenWidth * .026f), textWidth, (int)(screenWidth * .033f));
         AddMenuButton(root, HomeTitles[0], Resource.Drawable.ic_menu_launch, .055f, .225f, .435f, .225f, () => LaunchRetroArch(false), subtitle: HomeSubtitles[0]);
         AddMenuButton(root, HomeTitles[1], Resource.Drawable.ic_menu_config, .51f, .225f, .435f, .225f, () => _ = SyncAndLaunch(), subtitle: HomeSubtitles[1]);
-        AddMenuButton(root, HomeTitles[2], Resource.Drawable.ic_menu_roms, .055f, .47f, .435f, .225f, () => NotImplemented("Копіювання ROM-ів ще не реалізовано."), subtitle: HomeSubtitles[2]);
+        AddMenuButton(root, HomeTitles[2], Resource.Drawable.ic_menu_roms, .055f, .47f, .435f, .225f, BeginRomSetup, subtitle: HomeSubtitles[2]);
         AddMenuButton(root, HomeTitles[3], Resource.Drawable.ic_menu_resources, .51f, .47f, .435f, .225f, () => NotImplemented("Копіювання ресурсів ще не реалізовано."), subtitle: HomeSubtitles[3]);
         AddMenuButton(root, HomeTitles[4], Resource.Drawable.ic_menu_smb, .30f, .72f, .40f, .105f, () => BuildSmbSettings(), compact: true);
         homeStatus = CreateSmbStatusView();
@@ -280,8 +289,7 @@ public partial class MainActivity : Activity
         configFolderReady = HasConfigFolderAccess();
         if (mainControls.Count != 5 || settingsVisible) return;
         SetMenuAvailable(1, smbStatusAvailable == true && configFileReady && configFolderReady);
-        // Copy destinations and workflows are not implemented yet.
-        SetMenuAvailable(2, false);
+        SetMenuAvailable(2, smbStatusAvailable == true);
         SetMenuAvailable(3, false);
         RestoreHomeFocus();
         if (smbStatusAvailable == true)
@@ -468,6 +476,13 @@ public partial class MainActivity : Activity
     bool HandleBack()
     {
         if (browserVisible) { BrowserBack(); return true; }
+        if (romScreenVisible)
+        {
+            if (romCopyCancellation != null) { romCopyCancellation.Cancel(); return true; }
+            romScreenVisible = false;
+            BuildHome();
+            return true;
+        }
         if (editingOverlay != null) { CloseFieldEditor(); return true; }
         if (settingsVisible) { SaveSettings(false); BuildHome(); return true; }
         return false;
