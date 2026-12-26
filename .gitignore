@@ -15,8 +15,13 @@ releases/
 
 # Local RetroArch configuration and shaders
 /Configs/RetroArch-master.cfg
+/Configs/RetroArch-DO_NOT_TOUCH.cfg
+/Configs/RetroArch-M30-fixed.cfg
 /Configs/RetroArch-M30.cfg
+/Configs/RetroArch-XMB-test.cfg
 /Configs/README.md
 /Configs/shaders/retro-sync-light.glsl
 /Configs/shaders/retro-sync-light.glslp
 /scripts/New-RetroArchM30Config.ps1
+
+/Configs/RetroArch-TV.cfg

@@ -6,8 +6,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationId>com.illia.retrogamessync</ApplicationId>
-    <ApplicationVersion>1</ApplicationVersion>
-    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>2</ApplicationVersion>
+    <ApplicationDisplayVersion>1.1</ApplicationDisplayVersion>
+    <RetroBuildNumber>$([System.DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))</RetroBuildNumber>
     <TargetSdkVersion>36</TargetSdkVersion>
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
     <!--
@@ -24,6 +25,7 @@
     <AndroidSigningKeyPass Condition="'$(AndroidSigningKeyPass)' == ''">android</AndroidSigningKeyPass>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="RetroBuildNumber" Value="$(RetroBuildNumber)" />
     <PackageReference Include="SMBLibrary" Version="1.5.8.1" />
   </ItemGroup>
 </Project>

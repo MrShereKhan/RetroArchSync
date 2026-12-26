@@ -1,5 +1,6 @@
 using Android.App;
 using Android.Content;
+using Android.Content.PM;
 using Android.Widget;
 using System.Net;
 
@@ -7,14 +8,60 @@ namespace RetroArchSync;
 
 public partial class MainActivity
 {
-    void LaunchRetroArch(bool useConfig)
+    static readonly object LaunchStampLock = new();
+    static long lastLaunchTicks;
+
+    static string CreateLaunchFileName(string sourceFileName)
+    {
+        lock (LaunchStampLock)
+        {
+            lastLaunchTicks = Math.Max(DateTime.UtcNow.Ticks, lastLaunchTicks + 1);
+            var stamp = new DateTime(lastLaunchTicks, DateTimeKind.Utc)
+                .ToString("yyyyMMdd-HHmmss-fffffff", System.Globalization.CultureInfo.InvariantCulture);
+            var stem = Path.GetFileNameWithoutExtension(sourceFileName);
+            return $"{stem}-{stamp}.cfg";
+        }
+    }
+    static readonly string[] RetroArchPackages = { "com.retroarch", "com.retroarch.aarch64", "com.retroarch.ra32" };
+    const string RetroArchActivity = "com.retroarch.browser.retroactivity.RetroActivityFuture";
+
+    ComponentName? FindRetroArch()
+    {
+        var manager = PackageManager;
+        if (manager == null) return null;
+        foreach (var package in RetroArchPackages)
+        {
+            var component = new ComponentName(package, RetroArchActivity);
+            try
+            {
+                if (manager.GetActivityInfo(component, (PackageInfoFlags)0)?.Enabled == true)
+                    return component;
+            }
+            catch (PackageManager.NameNotFoundException) { }
+        }
+        return null;
+    }
+
+    void LaunchRetroArch(bool useConfig, string? configPath = null)
     {
         try
         {
+            var component = FindRetroArch();
+            if (component == null)
+            {
+                Toast.MakeText(this, "RetroArch не знайдено або його екран запуску недоступний.", ToastLength.Long)?.Show();
+                return;
+            }
             var intent = new Intent();
-            intent.SetClassName("com.retroarch", "com.retroarch.browser.retroactivity.RetroActivityFuture");
-            if (useConfig) intent.PutExtra("CONFIGFILE", preferences.LoadDestination().FullPath);
-            intent.AddFlags(ActivityFlags.NewTask | ActivityFlags.ClearTop);
+            intent.SetComponent(component);
+            if (useConfig)
+            {
+                if (string.IsNullOrWhiteSpace(configPath))
+                    throw new IOException("Не вказано шлях конфіга.");
+                intent.PutExtra("CONFIGFILE", configPath);
+            }
+            // Preserve the running RetroArch task.
+            intent.AddFlags(ActivityFlags.NewTask);
             StartActivity(intent);
         }
         catch (Exception ex) { Toast.MakeText(this, "Не вдалося запустити RetroArch: " + ex.Message, ToastLength.Long)?.Show(); }
@@ -39,18 +86,24 @@ public partial class MainActivity
         {
             if (!IPAddress.TryParse(h, out _)) throw new Exception("Перевір IP у налаштуваннях SMB.");
             var bytes = await Task.Run(() => SmbClientService.DownloadSmb(h, s, p, u, pw));
+            // RetroArch may save its previous config while its task is being cleared.
+            // A fresh path prevents that session from overwriting this launch's config.
+            var launchFileName = CreateLaunchFileName(destination.FileName);
+            var launchPath = Path.Combine(destination.NormalizedDirectory, launchFileName);
             if (HasDirectConfigAccess())
             {
                 Directory.CreateDirectory(destination.NormalizedDirectory);
-                File.WriteAllBytes(destination.FullPath, bytes);
+                File.WriteAllBytes(launchPath, bytes);
+                if (new FileInfo(launchPath).Length != bytes.Length)
+                    throw new IOException("Розмір записаного конфіга не збігається.");
             }
             else
             {
                 var folderUri = Android.Net.Uri.Parse(configFolder!) ?? throw new Exception("Некоректна адреса папки.");
-                WriteConfigToSelectedFolder(folderUri, bytes, destination.FileName);
+                WriteConfigToSelectedFolder(folderUri, bytes, launchFileName);
             }
             Toast.MakeText(this, $"Конфіг синхронізовано ({bytes.Length:N0} байт).", ToastLength.Short)?.Show();
-            LaunchRetroArch(true);
+            LaunchRetroArch(true, launchPath);
         }
         catch (SmbUserException ex)
         {

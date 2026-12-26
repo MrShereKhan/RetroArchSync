@@ -11,7 +11,8 @@ namespace RetroArchSync;
 public partial class MainActivity
 {
     TextView host = null!, share = null!, username = null!, password = null!, remotePath = null!;
-    TextView configDirectory = null!;
+    TextView configFile = null!;
+    readonly Dictionary<string, View> settingsFocusViews = new();
     FrameLayout? settingsRoot, editingOverlay;
     EditText? fieldEditor;
     TextView? editingSource;
@@ -21,6 +22,7 @@ public partial class MainActivity
     void BuildSmbSettings()
     {
         settingsVisible = true;
+        settingsFocusViews.Clear();
         homeStatus = null;
         var connection = preferences.LoadSmb();
         var destination = preferences.LoadDestination();
@@ -40,26 +42,39 @@ public partial class MainActivity
         share = AddField(form, "SMB-ресурс", connection.Share, InputTypes.ClassText);
         username = AddField(form, "Користувач", connection.Username, InputTypes.ClassText);
         password = AddField(form, "Пароль", connection.Password, InputTypes.ClassText | InputTypes.TextVariationPassword);
-        remotePath = AddField(form, "Конфіг SMB", connection.Path, InputTypes.ClassText);
-        configDirectory = AddField(form, "Локальна папка", destination.DirectoryPath, InputTypes.ClassText, ChooseConfigFolder);
+        remotePath = AddField(form, "Конфіг SMB", connection.Path, InputTypes.ClassText, ChooseSmbConfig);
+        configFile = AddField(form, "Локальний конфіг", destination.NormalizedDirectory, InputTypes.ClassText, ChooseConfigDirectory);
         Place(root, panel, .09f, .17f, .82f, .56f);
 
         AddSettingsAction(root, blur, "Назад", .09f, .035f, .20f, .10f,
             () => { SaveSettings(false); BuildHome(); }, backArrow: true);
-        testButton = AddSettingsAction(root, blur, "Перевірити SMB", .09f, .75f, .39f, .10f,
+        testButton = AddSettingsAction(root, blur, "Перевірити SMB", .30f, .75f, .40f, .10f,
             () => _ = TestConnection());
-        AddSettingsAction(root, blur, "Вибрати папку", .52f, .75f, .39f, .10f, ChooseConfigFolder);
         status = CreateSmbStatusView();
         Place(root, status, .09f, .87f, .82f, .075f);
         testButton.Enabled = checkingConnection == null;
 
-        preferredFocus = host;
+        var lastFocus = preferences.GetFocus("settings");
+        preferredFocus = lastFocus != null && settingsFocusViews.TryGetValue(lastFocus, out var last) ? last : host;
         ShowLayeredScreen(root);
+        preferredFocus.Post(() => preferredFocus?.RequestFocus());
         _ = CheckSmbAccess();
     }
 
-    void ChooseConfigFolder()
+    void ChooseConfigDirectory() => OpenConfigBrowser(false);
+
+    void ChooseSmbConfig()
     {
+        SaveSettings(false);
+        browserSelectFile = true;
+        var path = preferences.LoadSmb().Path.Replace('\\', '/');
+        var slash = path.LastIndexOf('/');
+        _ = BrowseSmb(slash < 0 ? "" : path[..slash]);
+    }
+
+    void OpenConfigBrowser(bool selectFile)
+    {
+        browserSelectFile = selectFile;
         if (OperatingSystem.IsAndroidVersionAtLeast(30) && Android.OS.Environment.IsExternalStorageManager)
         {
             BrowseConfigDirectory();
@@ -88,7 +103,6 @@ public partial class MainActivity
     void SelectConfigDirectory(string directory)
     {
         preferences.SaveDestinationDirectory(directory);
-        if (configDirectory != null) configDirectory.Text = directory;
         RefreshConfigAvailability();
         Toast.MakeText(this, "Шлях конфіга збережено.", ToastLength.Short)?.Show();
     }
@@ -141,6 +155,7 @@ public partial class MainActivity
         }
         layer.AddView(text, textLayout);
         layer.FocusChange += (_, e) => surface.SetFocused(e.HasFocus);
+        TrackSettingsFocus(layer, description);
         layer.FocusChange += (_, e) => { if (e.HasFocus) PlayTone(Android.Media.Tone.PropBeep, 45); };
         layer.Click += (_, _) => { PlayTone(Android.Media.Tone.PropBeep2, 65); action(); };
         Place(root, layer, x, y, width, height);
@@ -155,6 +170,7 @@ public partial class MainActivity
         var name = new PixelTextView(this, label, Android.Graphics.Color.Rgb(197, 232, 250), (int)(screenWidth * .027f));
         row.AddView(name, new LinearLayout.LayoutParams((int)(screenWidth * .20f), -1));
         var edit = new TextView(this) { Text = value, Focusable = true, Clickable = true, Gravity = GravityFlags.CenterVertical, ContentDescription = label };
+        TrackSettingsFocus(edit, label);
         edit.SetSingleLine(true);
         edit.SetTextColor(Android.Graphics.Color.White);
         edit.SetTextSize(Android.Util.ComplexUnitType.Px, Math.Max(8, (int)(screenWidth * .027f) / 8 * 8));
@@ -180,6 +196,17 @@ public partial class MainActivity
         row.AddView(edit, editLayout);
         parent.AddView(row, new LinearLayout.LayoutParams(-1, 0, 1));
         return edit;
+    }
+
+    void TrackSettingsFocus(View view, string key)
+    {
+        settingsFocusViews[key] = view;
+        view.FocusChange += (_, e) =>
+        {
+            if (!e.HasFocus) return;
+            preferredFocus = view;
+            preferences.SaveFocus("settings", key);
+        };
     }
 
     void OpenFieldEditor(TextView source, string label, InputTypes inputType)

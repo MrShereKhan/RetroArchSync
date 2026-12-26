@@ -11,6 +11,10 @@ namespace RetroArchSync;
 [IntentFilter(new[] { Intent.ActionMain }, Categories = new[] { "android.intent.category.LEANBACK_LAUNCHER" })]
 public partial class MainActivity : Activity
 {
+    static readonly string BuildNumber = typeof(MainActivity).Assembly
+        .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+        .Cast<System.Reflection.AssemblyMetadataAttribute>()
+        .FirstOrDefault(a => a.Key == "RetroBuildNumber")?.Value ?? "unknown";
     AppSettings preferences = null!;
     const int ConfigFolderRequest = 43;
     TextView status = null!;
@@ -38,6 +42,7 @@ public partial class MainActivity : Activity
         "Backgrounds/16x9/14-salt-windmills.png", "Backgrounds/16x9/15-mask-valley.png"
     };
     int activeControl;
+    int? pendingHomeFocus;
     int lastColumn;
     bool downChangedBackground;
     bool upChangedBackground;
@@ -60,6 +65,8 @@ public partial class MainActivity : Activity
         ActionBar?.Hide();
         Window?.SetFlags(WindowManagerFlags.KeepScreenOn, WindowManagerFlags.KeepScreenOn);
         preferences = new AppSettings(this);
+        if (int.TryParse(preferences.GetFocus("home"), out var savedFocus))
+            activeControl = Math.Clamp(savedFocus, 0, 4);
         backgroundIndex = Math.Clamp(preferences.BackgroundIndex, 0, homeBackgrounds.Length - 1);
         try { tone = new Android.Media.ToneGenerator(Android.Media.Stream.Music, 48); } catch { }
         BuildHome();
@@ -116,9 +123,12 @@ public partial class MainActivity : Activity
 
     public override bool DispatchKeyEvent(KeyEvent? e)
     {
+        if (!settingsVisible && e?.Action == KeyEventActions.Down &&
+            e.KeyCode is Keycode.DpadUp or Keycode.DpadDown or Keycode.DpadLeft or Keycode.DpadRight)
+            pendingHomeFocus = null;
         if (settingsVisible && editingOverlay == null && e?.KeyCode is Keycode.DpadCenter or Keycode.Enter or Keycode.NumpadEnter
             && CurrentFocus is TextView focused && (focused == host || focused == share || focused == username || focused == password
-                || focused == remotePath || focused == configDirectory))
+                || focused == remotePath || focused == configFile))
         {
             if (e.Action == KeyEventActions.Down && e.RepeatCount == 0) focused.PerformClick();
             return true;
@@ -217,6 +227,8 @@ public partial class MainActivity : Activity
     void BuildHome()
     {
         EnsureDirectConfigDirectory();
+        pendingHomeFocus = int.TryParse(preferences.GetFocus("home"), out var saved) && saved is >= 0 and < 5
+            ? saved : Math.Clamp(activeControl, 0, 4);
         settingsVisible = false;
         settingsRoot = null;
         status = null!;
@@ -234,10 +246,10 @@ public partial class MainActivity : Activity
         AddMenuButton(root, HomeTitles[4], Resource.Drawable.ic_menu_smb, .30f, .72f, .40f, .105f, () => BuildSmbSettings(), compact: true);
         homeStatus = CreateSmbStatusView();
         Place(root, homeStatus, .09f, .87f, .82f, .075f);
-        preferredFocus = mainControls[Math.Clamp(activeControl, 0, mainControls.Count - 1)];
+        preferredFocus = mainControls[0];
         ShowLayeredScreen(root);
-        preferredFocus.Post(() => preferredFocus?.RequestFocus());
         RefreshConfigAvailability();
+        RestoreHomeFocus();
         _ = CheckSmbAccess();
     }
 
@@ -250,6 +262,12 @@ public partial class MainActivity : Activity
         {
             if (!e.HasFocus) return;
             activeControl = index;
+            preferredFocus = button;
+            if (pendingHomeFocus == null || pendingHomeFocus == index)
+            {
+                pendingHomeFocus = null;
+                preferences.SaveFocus("home", index.ToString());
+            }
             if (index < 4) lastColumn = index % 2;
             PlayTone(Android.Media.Tone.PropBeep, 45);
         };
@@ -265,12 +283,24 @@ public partial class MainActivity : Activity
         // Copy destinations and workflows are not implemented yet.
         SetMenuAvailable(2, false);
         SetMenuAvailable(3, false);
+        RestoreHomeFocus();
         if (smbStatusAvailable == true)
         {
             if (homeStatus != null) homeStatus.Text = !configFileReady ? "Файл конфіга SMB недоступний."
                 : !configFolderReady ? "Перевір локальну папку й доступ у налаштуваннях SMB."
                 : "SMB і конфіг готові до запуску.";
         }
+    }
+
+    void RestoreHomeFocus()
+    {
+        if (settingsVisible || mainControls.Count != 5 || pendingHomeFocus is not int index) return;
+        var target = mainControls[index].Enabled ? mainControls[index] : mainControls[0];
+        preferredFocus = target;
+        target.Post(() =>
+        {
+            if (!settingsVisible && pendingHomeFocus != null) target.RequestFocus();
+        });
     }
 
     void SetMenuAvailable(int index, bool available)
@@ -361,6 +391,12 @@ public partial class MainActivity : Activity
         background.SetImageBitmap(pendingBackgroundBitmap);
         background.SetScaleType(ImageView.ScaleType.FitXy);
         root.AddView(background, new FrameLayout.LayoutParams(-1, -1));
+        var screenWidth = Resources?.DisplayMetrics?.WidthPixels ?? 1;
+        var build = new PixelTextView(this, "#" + BuildNumber, Android.Graphics.Color.White, Math.Max(24, (int)(screenWidth * .022f)))
+        {
+            Gravity = GravityFlags.Right | GravityFlags.CenterVertical
+        };
+        Place(root, build, .64f, .94f, .34f, .055f);
         root.LayoutChange += (_, e) =>
         {
             if (e.Right > e.Left && e.Bottom > e.Top)

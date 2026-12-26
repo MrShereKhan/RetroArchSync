@@ -18,6 +18,11 @@ sealed class AppSettings
         set => preferences.Edit()!.PutInt("backgroundIndex", value)!.Apply();
     }
 
+    public string? GetFocus(string screen) => preferences.GetString("focus." + screen, null);
+
+    public void SaveFocus(string screen, string element) =>
+        preferences.Edit()!.PutString("focus." + screen, element)!.Apply();
+
     public string? ConfigFolderUri
     {
         get => preferences.GetString("configFolderUri", null);
@@ -34,6 +39,11 @@ sealed class AppSettings
 
     public void SaveDestinationDirectory(string directory) =>
         preferences.Edit()!.PutString("configDirectory", directory)!.Apply();
+
+    public void SaveDestinationFile(string directory, string fileName) => preferences.Edit()!
+        .PutString("configDirectory", directory)!
+        .PutString("configFileName", fileName)!
+        .Apply();
 
     public SmbConnection LoadSmb() => new(
         preferences.GetString("host", "")?.Trim() ?? "",

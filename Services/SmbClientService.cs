@@ -12,6 +12,47 @@ sealed class SmbUserException : Exception
 
 static class SmbClientService
 {
+    public static List<(string Name, bool Folder)> ListDirectory(SmbConnection connection, string path)
+    {
+        var client = new SMB2Client();
+        if (!client.Connect(IPAddress.Parse(connection.Host), SMBTransportType.DirectTCPTransport))
+            throw new SmbUserException("Сервер не відповідає.", "SMB connect failed");
+        try
+        {
+            var login = client.Login("", connection.Username, connection.Password);
+            if (login != NTStatus.STATUS_SUCCESS) throw SmbFailure("login", login);
+            var store = client.TreeConnect(connection.Share, out var treeStatus);
+            if (treeStatus != NTStatus.STATUS_SUCCESS) throw SmbFailure("share", treeStatus);
+            try
+            {
+                var open = store.CreateFile(out var handle, out _, path.Replace('/', '\\'),
+                    AccessMask.GENERIC_READ | AccessMask.SYNCHRONIZE, SMBLibrary.FileAttributes.Directory,
+                    ShareAccess.Read | ShareAccess.Write | ShareAccess.Delete, CreateDisposition.FILE_OPEN,
+                    CreateOptions.FILE_DIRECTORY_FILE | CreateOptions.FILE_SYNCHRONOUS_IO_ALERT, null);
+                if (open != NTStatus.STATUS_SUCCESS) throw SmbFailure("file", open);
+                try
+                {
+                    var result = new List<(string, bool)>();
+                    // QueryDirectory collects the entries and may return NO_MORE_FILES
+                    // after the final page, while still supplying the collected list.
+                    var status = store.QueryDirectory(out var entries, handle, "*", FileInformationClass.FileDirectoryInformation);
+                    if (status != NTStatus.STATUS_SUCCESS && status != NTStatus.STATUS_NO_MORE_FILES)
+                        throw SmbFailure("file", status);
+                    if (entries != null)
+                    {
+                        foreach (var entry in entries.OfType<FileDirectoryInformation>())
+                            if (entry.FileName != "." && entry.FileName != "..")
+                                result.Add((entry.FileName, (entry.FileAttributes & SMBLibrary.FileAttributes.Directory) != 0));
+                    }
+                    return result;
+                }
+                finally { store.CloseFile(handle); }
+            }
+            finally { store.Disconnect(); }
+        }
+        finally { client.Logoff(); client.Disconnect(); }
+    }
+
     static SmbUserException SmbFailure(string stage, NTStatus code)
     {
         var message = (stage, code.ToString()) switch
