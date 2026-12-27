@@ -57,7 +57,7 @@ public partial class MainActivity
         }
     }
 
-    // Cycles through all backgrounds, starting after the current one. The chosen background is not changed.
+    // Cycles through all backgrounds except the default one (index 0), starting after the current one. The chosen background is not changed.
     async Task RunScreensaver(CancellationToken cancellation)
     {
         var started = lastInteraction;
@@ -65,7 +65,7 @@ public partial class MainActivity
         ScreensaverView? view = null;
         while (true)
         {
-            index = (index + 1) % homeBackgrounds.Length;
+            index = index % (homeBackgrounds.Length - 1) + 1;
             var asset = homeBackgrounds[index];
             var bitmap = await Task.Run(() =>
             {
