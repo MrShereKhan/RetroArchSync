@@ -4,7 +4,9 @@ Android TV app for Homatics Box R 4K Plus to launch RetroArch and manage configu
 
 ## Current features
 
-- Launch RetroArch normally or with a test configuration fetched from SMB.
+- Launch RetroArch with the config stored on the TV. RetroArch saves its changes to the same file.
+- Replace that config with the SMB version on request. The previous file is kept in `backups` (last 5), and a running RetroArch is restarted.
+- Open the RetroArch start screen after an install or update, so it can request storage access and unpack its assets.
 - Select the local config directory and browse SMB for a `.cfg` file using the TV file browser.
 - Edit and test SMB connection settings in the app.
 - Choose a destination folder on the TV, then select platforms from SMB's `ROMs` folder to copy. Existing files of the same size are skipped.

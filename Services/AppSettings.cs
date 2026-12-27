@@ -44,6 +44,21 @@ sealed class AppSettings
         set => preferences.Edit()!.PutString("configFolderUri", value)!.Apply();
     }
 
+    // Install or update time of the RetroArch build whose start screen was already opened.
+    public long RetroArchUpdateTime
+    {
+        get => preferences.GetLong("retroArchUpdateTime", 0);
+        set => preferences.Edit()!.PutLong("retroArchUpdateTime", value)!.Apply();
+    }
+
+    // Both values name the same cores folder, but RetroArch compares them as text.
+    public string NextRestartCoreSuffix()
+    {
+        var alternate = !preferences.GetBoolean("restartCoreAlternate", false);
+        preferences.Edit()!.PutBoolean("restartCoreAlternate", alternate)!.Apply();
+        return alternate ? "/cores/./" : "/cores";
+    }
+
     public ConfigDestination LoadDestination()
     {
         var directory = preferences.GetString("configDirectory", ConfigDestination.Default.DirectoryPath) ?? "";

@@ -27,8 +27,8 @@ public partial class MainActivity : Activity
     SmbConnection? checkingConnection;
     View? preferredFocus;
     readonly List<PixelMenuButton> mainControls = new();
-    static readonly string[] HomeTitles = { "Запустити", "Тестовий конфіг", "Копіювати ROM-и", "Ресурси RetroArch", "Налаштування SMB" };
-    static readonly string[] HomeSubtitles = { "Звичайний запуск", "Синхронізація та запуск", "Ігри зі SMB", "Шейдери й оверлеї" };
+    static readonly string[] HomeTitles = { "Запустити", "Оновити конфіг", "Копіювати ROM-и", "Ресурси RetroArch", "Налаштування SMB" };
+    static readonly string[] HomeSubtitles = { "З конфігом на ТВ", "Зі SMB та запуск", "Ігри зі SMB", "Шейдери й оверлеї" };
     int menuTitleSize, menuSubtitleSize;
     readonly string[] homeBackgrounds =
     {
@@ -127,6 +127,7 @@ public partial class MainActivity : Activity
         }
         preferredFocus?.PostDelayed(() => preferredFocus?.RequestFocus(), 500);
         if (preferences != null) _ = CheckSmbAccess();
+        ContinueRestart();
     }
 
     public override bool DispatchKeyEvent(KeyEvent? e)
@@ -248,8 +249,8 @@ public partial class MainActivity : Activity
         var textWidth = (int)(screenWidth * .28f);
         menuTitleSize = PixelTextView.FitMenuSize(this, HomeTitles, (int)(screenWidth * .043f), textWidth, (int)(screenWidth * .05f));
         menuSubtitleSize = PixelTextView.FitMenuSize(this, HomeSubtitles, (int)(screenWidth * .026f), textWidth, (int)(screenWidth * .033f));
-        AddMenuButton(root, HomeTitles[0], Resource.Drawable.ic_menu_launch, .055f, .225f, .435f, .225f, () => LaunchRetroArch(false), subtitle: HomeSubtitles[0]);
-        AddMenuButton(root, HomeTitles[1], Resource.Drawable.ic_menu_config, .51f, .225f, .435f, .225f, () => _ = SyncAndLaunch(), subtitle: HomeSubtitles[1]);
+        AddMenuButton(root, HomeTitles[0], Resource.Drawable.ic_menu_launch, .055f, .225f, .435f, .225f, LaunchWithLocalConfig, subtitle: HomeSubtitles[0]);
+        AddMenuButton(root, HomeTitles[1], Resource.Drawable.ic_menu_config, .51f, .225f, .435f, .225f, () => _ = UpdateConfigAndLaunch(), subtitle: HomeSubtitles[1]);
         AddMenuButton(root, HomeTitles[2], Resource.Drawable.ic_menu_roms, .055f, .47f, .435f, .225f, BeginRomSetup, subtitle: HomeSubtitles[2]);
         AddMenuButton(root, HomeTitles[3], Resource.Drawable.ic_menu_resources, .51f, .47f, .435f, .225f, () => NotImplemented("Копіювання ресурсів ще не реалізовано."), subtitle: HomeSubtitles[3]);
         AddMenuButton(root, HomeTitles[4], Resource.Drawable.ic_menu_smb, .30f, .72f, .40f, .105f, () => BuildSmbSettings(), compact: true);
