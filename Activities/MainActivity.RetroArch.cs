@@ -176,7 +176,7 @@ public partial class MainActivity
                 LaunchWithLocalConfig();
                 return;
             }
-            if (File.Exists(path) && !await ConfirmConfigReplacement()) return;
+            if (!await (File.Exists(path) ? ConfirmConfigReplacement() : ConfirmNewConfig())) return;
             if (HasDirectConfigAccess())
             {
                 BackupConfig(path);
@@ -207,6 +207,12 @@ public partial class MainActivity
         "Замінити конфіг на ТВ?",
         "Конфіг на ТВ відрізняється від версії на SMB. Стару версію буде збережено в папці backups.\n\nЯкщо RetroArch відкритий, він перезапуститься. Незбережений прогрес гри зникне.",
         "Замінити", "Скасувати");
+
+    // The app cannot see whether RetroArch is running, so it always warns about the restart.
+    Task<bool> ConfirmNewConfig() => PixelDialog.Confirm(this, menuBlurBitmap,
+        "Записати конфіг на ТВ?",
+        "Такого файлу на ТВ ще немає, його буде додано з SMB.\n\nЯкщо RetroArch відкритий, він перезапуститься. Незбережений прогрес гри зникне.",
+        "Записати", "Скасувати");
 
     static bool SameConfig(string path, byte[] expectedHash)
     {
