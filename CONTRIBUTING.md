@@ -4,15 +4,15 @@
 
 Use English, lowercase words separated by hyphens:
 
-`codex/<type>/<short-description>`
+`<type>/<short-description>`
 
 | Type | Use for | Example |
 | --- | --- | --- |
-| `feature` | New behavior or a user-facing capability | `codex/feature/tv-launcher-icon` |
-| `fix` | Bug fixes | `codex/fix/background-scaling` |
-| `refactor` | Internal changes without changing behavior | `codex/refactor/asset-layout` |
-| `docs` | Documentation only | `codex/docs/smb-setup` |
-| `chore` | Build, tooling, or maintenance | `codex/chore/android-signing` |
+| `feature` | New behavior or a user-facing capability | `feature/tv-launcher-icon` |
+| `fix` | Bug fixes | `fix/background-scaling` |
+| `refactor` | Internal changes without changing behavior | `refactor/asset-layout` |
+| `docs` | Documentation only | `docs/smb-setup` |
+| `chore` | Build, tooling, or maintenance | `chore/android-signing` |
 
 Create each branch from the agreed base branch. Keep one coherent change per branch. Existing branches may retain their names.
 
