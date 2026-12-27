@@ -203,19 +203,10 @@ public partial class MainActivity
         finally { configUpdateRunning = false; }
     }
 
-    Task<bool> ConfirmConfigReplacement()
-    {
-        var answer = new TaskCompletionSource<bool>();
-        var dialog = new AlertDialog.Builder(this);
-        dialog.SetTitle("Замінити конфіг на ТВ?");
-        dialog.SetMessage("Конфіг на ТВ відрізняється від версії на SMB. Його копія збережеться в папці backups.\n\nЯкщо RetroArch відкритий, він закриється без збереження. Спершу збережи гру.");
-        dialog.SetPositiveButton("Замінити", (_, _) => answer.TrySetResult(true));
-        dialog.SetNegativeButton("Скасувати", (_, _) => answer.TrySetResult(false));
-        var window = dialog.Create()!;
-        window.DismissEvent += (_, _) => answer.TrySetResult(false);
-        window.Show();
-        return answer.Task;
-    }
+    Task<bool> ConfirmConfigReplacement() => PixelDialog.Confirm(this, menuBlurBitmap,
+        "Замінити конфіг на ТВ?",
+        "Конфіг на ТВ відрізняється від версії на SMB. Стару версію буде збережено в папці backups.\n\nЯкщо RetroArch відкритий, він перезапуститься. Незбережений прогрес гри зникне.",
+        "Замінити", "Скасувати");
 
     static bool SameConfig(string path, byte[] expectedHash)
     {

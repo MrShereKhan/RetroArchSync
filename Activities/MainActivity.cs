@@ -28,7 +28,7 @@ public partial class MainActivity : Activity
     View? preferredFocus;
     readonly List<PixelMenuButton> mainControls = new();
     static readonly string[] HomeTitles = { "Запустити", "Оновити конфіг", "Копіювати ROM-и", "Ресурси RetroArch", "Налаштування SMB" };
-    static readonly string[] HomeSubtitles = { "З конфігом на ТВ", "Зі SMB та запуск", "Ігри зі SMB", "Шейдери й оверлеї" };
+    static readonly string[] HomeSubtitles = { "З конфігом на ТВ", "З SMB та запуск", "Ігри з SMB", "Шейдери й оверлеї" };
     int menuTitleSize, menuSubtitleSize;
     readonly string[] homeBackgrounds =
     {
