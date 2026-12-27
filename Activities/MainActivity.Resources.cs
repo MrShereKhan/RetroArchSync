@@ -28,20 +28,20 @@ public partial class MainActivity
         var cancellation = new CancellationTokenSource();
         resourceCancellation = cancellation;
         void Show(string text) { if (homeStatus != null) homeStatus.Text = text; }
-        Show("Копіюю фони й шрифт…");
+        Show("Копіюю фони…");
         string message;
         try
         {
             var result = await Task.Run(async () =>
             {
-                CopyMenuAssets(root, cancellation.Token);
+                CopyBackgrounds(root, cancellation.Token);
                 return await ThumbnailService.Download(root, p => RunOnUiThread(() =>
                 {
                     if (resourceCancellation == cancellation) Show($"Обкладинки {p.Done} з {p.Total} · {p.Game}");
                 }), cancellation.Token);
             });
             message = result.Downloaded + result.Skipped + result.Missing == 0
-                ? "Фони й шрифт скопійовано. У плейлистах RetroArch ще немає ігор."
+                ? "Фони скопійовано. У плейлистах RetroArch ще немає ігор."
                 : $"Готово. Нових обкладинок {result.Downloaded}, уже були {result.Skipped}, не знайдено {result.Missing}.";
         }
         catch (System.OperationCanceledException) when (cancellation.IsCancellationRequested) { message = "Копіювання зупинено."; }
@@ -59,14 +59,15 @@ public partial class MainActivity
         Toast.MakeText(this, message, ToastLength.Long)?.Show();
     }
 
-    // RetroArch shows wallpapers/<playlist name>.png while that playlist is open. The config points to the font.
-    void CopyMenuAssets(string root, CancellationToken cancellation)
+    // RetroArch shows wallpapers/<playlist name>.png while that playlist is open.
+    void CopyBackgrounds(string root, CancellationToken cancellation)
     {
-        void Copy(string asset, string folder, string name)
+        var folder = Path.Combine(root, "wallpapers");
+        Directory.CreateDirectory(folder);
+        void Copy(string asset, string name)
         {
             cancellation.ThrowIfCancellationRequested();
-            Directory.CreateDirectory(Path.Combine(root, folder));
-            var target = Path.Combine(root, folder, name);
+            var target = Path.Combine(folder, name);
             if (File.Exists(target)) return;
             var temporary = target + ".partial";
             try
@@ -77,13 +78,12 @@ public partial class MainActivity
             }
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }
-        foreach (var asset in new[] { "Fonts/BoldPixels.ttf", "Fonts/LICENSE-BoldPixels.txt" }) Copy(asset, "fonts", Path.GetFileName(asset));
-        foreach (var asset in homeBackgrounds) Copy(asset, "wallpapers", Path.GetFileName(asset));
+        foreach (var asset in homeBackgrounds) Copy(asset, Path.GetFileName(asset));
         var order = 0;
         foreach (var playlist in ThumbnailService.ReadPlaylists(root).Select(p => Path.GetFileNameWithoutExtension(p)!).Order(StringComparer.Ordinal))
         {
             var index = ConsoleBackgrounds.TryGetValue(playlist, out var chosen) ? chosen : order++ % (homeBackgrounds.Length - 1) + 1;
-            Copy(homeBackgrounds[index], "wallpapers", playlist + ".png");
+            Copy(homeBackgrounds[index], playlist + ".png");
         }
     }
 }
