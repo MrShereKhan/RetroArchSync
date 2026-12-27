@@ -3,25 +3,12 @@ using Android.Content;
 using Android.Content.PM;
 using Android.Widget;
 using System.Net;
+using System.Security.Cryptography;
 
 namespace RetroArchSync;
 
 public partial class MainActivity
 {
-    static readonly object LaunchStampLock = new();
-    static long lastLaunchTicks;
-
-    static string CreateLaunchFileName(string sourceFileName)
-    {
-        lock (LaunchStampLock)
-        {
-            lastLaunchTicks = Math.Max(DateTime.UtcNow.Ticks, lastLaunchTicks + 1);
-            var stamp = new DateTime(lastLaunchTicks, DateTimeKind.Utc)
-                .ToString("yyyyMMdd-HHmmss-fffffff", System.Globalization.CultureInfo.InvariantCulture);
-            var stem = Path.GetFileNameWithoutExtension(sourceFileName);
-            return $"{stem}-{stamp}.cfg";
-        }
-    }
     static readonly string[] RetroArchPackages = { "com.retroarch", "com.retroarch.aarch64", "com.retroarch.ra32" };
     const string RetroArchActivity = "com.retroarch.browser.retroactivity.RetroActivityFuture";
 
@@ -86,23 +73,38 @@ public partial class MainActivity
         {
             if (!IPAddress.TryParse(h, out _)) throw new Exception("Перевір IP у налаштуваннях SMB.");
             var bytes = await Task.Run(() => SmbClientService.DownloadSmb(h, s, p, u, pw));
-            // RetroArch may save its previous config while its task is being cleared.
-            // A fresh path prevents that session from overwriting this launch's config.
-            var launchFileName = CreateLaunchFileName(destination.FileName);
-            var launchPath = Path.Combine(destination.NormalizedDirectory, launchFileName);
+            var expectedHash = SHA256.HashData(bytes);
+            var launchPath = destination.FullPath;
+            bool updated;
             if (HasDirectConfigAccess())
             {
                 Directory.CreateDirectory(destination.NormalizedDirectory);
-                File.WriteAllBytes(launchPath, bytes);
-                if (new FileInfo(launchPath).Length != bytes.Length)
-                    throw new IOException("Розмір записаного конфіга не збігається.");
+                updated = !File.Exists(launchPath);
+                if (!updated)
+                {
+                    using var current = File.OpenRead(launchPath);
+                    updated = !SHA256.HashData(current).SequenceEqual(expectedHash);
+                }
+                if (updated)
+                {
+                    var temporary = launchPath + "." + Guid.NewGuid().ToString("N") + ".partial";
+                    try
+                    {
+                        File.WriteAllBytes(temporary, bytes);
+                        using (var check = File.OpenRead(temporary))
+                            if (!SHA256.HashData(check).SequenceEqual(expectedHash))
+                                throw new IOException("Хеш записаного конфіга не збігається.");
+                        File.Move(temporary, launchPath, true);
+                    }
+                    finally { if (File.Exists(temporary)) File.Delete(temporary); }
+                }
             }
             else
             {
                 var folderUri = Android.Net.Uri.Parse(configFolder!) ?? throw new Exception("Некоректна адреса папки.");
-                WriteConfigToSelectedFolder(folderUri, bytes, launchFileName);
+                updated = WriteConfigToSelectedFolder(folderUri, bytes, destination.FileName, expectedHash);
             }
-            Toast.MakeText(this, $"Конфіг синхронізовано ({bytes.Length:N0} байт).", ToastLength.Short)?.Show();
+            Toast.MakeText(this, updated ? "Конфіг оновлено." : "Хеш збігається. Конфіг без змін.", ToastLength.Short)?.Show();
             LaunchRetroArch(true, launchPath);
         }
         catch (SmbUserException ex)
@@ -117,7 +119,7 @@ public partial class MainActivity
         }
     }
 
-    void WriteConfigToSelectedFolder(Android.Net.Uri treeUri, byte[] bytes, string fileName)
+    bool WriteConfigToSelectedFolder(Android.Net.Uri treeUri, byte[] bytes, string fileName, byte[] expectedHash)
     {
         var treeId = Android.Provider.DocumentsContract.GetTreeDocumentId(treeUri);
         var childrenUri = Android.Provider.DocumentsContract.BuildChildDocumentsUriUsingTree(treeUri, treeId)
@@ -141,6 +143,11 @@ public partial class MainActivity
                 }
             }
         }
+        if (fileUri != null)
+        {
+            using var current = ContentResolver!.OpenInputStream(fileUri) ?? throw new IOException("Не вдалося прочитати конфіг.");
+            if (SHA256.HashData(current).SequenceEqual(expectedHash)) return false;
+        }
         if (fileUri == null)
         {
             var parent = Android.Provider.DocumentsContract.BuildDocumentUriUsingTree(treeUri, treeId);
@@ -148,9 +155,15 @@ public partial class MainActivity
             fileUri = Android.Provider.DocumentsContract.CreateDocument(ContentResolver, parent, "application/octet-stream", fileName);
         }
         if (fileUri == null) throw new Exception("Не вдалося створити конфіг у вибраній папці.");
-        using var stream = ContentResolver!.OpenOutputStream(fileUri, "wt") ?? throw new Exception("Android не відкрив файл конфіга для запису.");
-        stream.Write(bytes, 0, bytes.Length);
-        stream.Flush();
+        using (var stream = ContentResolver!.OpenOutputStream(fileUri, "wt") ?? throw new Exception("Android не відкрив файл конфіга для запису."))
+        {
+            stream.Write(bytes, 0, bytes.Length);
+            stream.Flush();
+        }
+        using var verify = ContentResolver!.OpenInputStream(fileUri) ?? throw new IOException("Не вдалося перевірити конфіг.");
+        if (!SHA256.HashData(verify).SequenceEqual(expectedHash))
+            throw new IOException("Хеш записаного конфіга не збігається.");
+        return true;
     }
 
 }

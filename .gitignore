@@ -25,3 +25,12 @@ releases/
 /scripts/New-RetroArchM30Config.ps1
 
 /Configs/RetroArch-TV.cfg
+
+/Configs/RetroArch-current-20261226-235558.cfg
+
+/Configs/RetroArch-TV-polished.cfg
+
+/Configs/RetroArch-recovery.cfg
+
+# Local developer tools
+/tools/
