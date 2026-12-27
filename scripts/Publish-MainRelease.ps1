@@ -23,7 +23,7 @@ try {
     Expand-Archive -LiteralPath $archive -DestinationPath $source
     $publish = Join-Path $temporaryRoot "publish"
     & dotnet publish (Join-Path $source "RetroArchSync.csproj") -f net10.0-android -c Release `
-        "-p:RuntimeIdentifier=$RuntimeIdentifier" "-p:AndroidSdkDirectory=$AndroidSdkDirectory" `
+        "-p:RuntimeIdentifier=$RuntimeIdentifier" "-p:SourceRevisionId=$commit" "-p:AndroidSdkDirectory=$AndroidSdkDirectory" `
         "-p:AndroidKeyStore=true" "-p:AndroidSigningKeyStore=$keyStore" `
         "-p:AndroidSigningKeyAlias=androiddebugkey" "-p:AndroidSigningStorePass=android" `
         "-p:AndroidSigningKeyPass=android" "-p:AndroidPackageFormats=apk" "-p:NuGetAudit=false" -o $publish

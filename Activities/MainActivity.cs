@@ -15,6 +15,11 @@ public partial class MainActivity : Activity
         .GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
         .Cast<System.Reflection.AssemblyMetadataAttribute>()
         .FirstOrDefault(a => a.Key == "RetroBuildNumber")?.Value ?? "unknown";
+    // The SDK appends the commit to the informational version, for example "1.1+3f2a49f8...".
+    static readonly string BuildCommit = typeof(MainActivity).Assembly
+        .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+        .Cast<System.Reflection.AssemblyInformationalVersionAttribute>()
+        .FirstOrDefault()?.InformationalVersion.Split('+') is [_, { Length: >= 7 } commit] ? " · " + commit[..7] : "";
     AppSettings preferences = null!;
     const int ConfigFolderRequest = 43;
     TextView status = null!;
@@ -410,7 +415,7 @@ public partial class MainActivity : Activity
         background.SetScaleType(ImageView.ScaleType.FitXy);
         root.AddView(background, new FrameLayout.LayoutParams(-1, -1));
         var screenWidth = Resources?.DisplayMetrics?.WidthPixels ?? 1;
-        var build = new PixelTextView(this, "#" + BuildNumber, Android.Graphics.Color.White, Math.Max(24, (int)(screenWidth * .022f)))
+        var build = new PixelTextView(this, "#" + BuildNumber + BuildCommit, Android.Graphics.Color.White, Math.Max(24, (int)(screenWidth * .022f)))
         {
             Gravity = GravityFlags.Right | GravityFlags.CenterVertical
         };
