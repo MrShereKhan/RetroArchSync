@@ -28,7 +28,7 @@ public partial class MainActivity : Activity
     View? preferredFocus;
     readonly List<PixelMenuButton> mainControls = new();
     static readonly string[] HomeTitles = { "Запустити", "Оновити конфіг", "Копіювати ROM-и", "Ресурси RetroArch", "Налаштування SMB" };
-    static readonly string[] HomeSubtitles = { "З конфігом на ТВ", "З SMB та запуск", "Ігри з SMB", "Шейдери й оверлеї" };
+    static readonly string[] HomeSubtitles = { "З конфігом на ТВ", "З SMB та запуск", "Ігри з SMB", "Обкладинки й фони" };
     int menuTitleSize, menuSubtitleSize;
     readonly string[] homeBackgrounds =
     {
@@ -229,6 +229,7 @@ public partial class MainActivity : Activity
 
     protected override void OnDestroy()
     {
+        resourceCancellation?.Cancel();
         if (OperatingSystem.IsAndroidVersionAtLeast(33) && backCallback != null)
             OnBackInvokedDispatcher?.UnregisterOnBackInvokedCallback(backCallback);
         backCallback?.Dispose();
@@ -260,7 +261,7 @@ public partial class MainActivity : Activity
         AddMenuButton(root, HomeTitles[0], Resource.Drawable.ic_menu_launch, .055f, .225f, .435f, .225f, LaunchWithLocalConfig, subtitle: HomeSubtitles[0]);
         AddMenuButton(root, HomeTitles[1], Resource.Drawable.ic_menu_config, .51f, .225f, .435f, .225f, () => _ = UpdateConfigAndLaunch(), subtitle: HomeSubtitles[1]);
         AddMenuButton(root, HomeTitles[2], Resource.Drawable.ic_menu_roms, .055f, .47f, .435f, .225f, BeginRomSetup, subtitle: HomeSubtitles[2]);
-        AddMenuButton(root, HomeTitles[3], Resource.Drawable.ic_menu_resources, .51f, .47f, .435f, .225f, () => NotImplemented("Копіювання ресурсів ще не реалізовано."), subtitle: HomeSubtitles[3]);
+        AddMenuButton(root, HomeTitles[3], Resource.Drawable.ic_menu_resources, .51f, .47f, .435f, .225f, () => _ = CopyResources(), subtitle: HomeSubtitles[3]);
         AddMenuButton(root, HomeTitles[4], Resource.Drawable.ic_menu_smb, .30f, .72f, .40f, .105f, () => BuildSmbSettings(), compact: true);
         homeStatus = CreateSmbStatusView();
         Place(root, homeStatus, .09f, .87f, .82f, .075f);
@@ -299,7 +300,7 @@ public partial class MainActivity : Activity
         if (mainControls.Count != 5 || settingsVisible) return;
         SetMenuAvailable(1, smbStatusAvailable == true && configFileReady && configFolderReady);
         SetMenuAvailable(2, smbStatusAvailable == true);
-        SetMenuAvailable(3, false);
+        SetMenuAvailable(3, HasDirectConfigAccess());
         RestoreHomeFocus();
         if (smbStatusAvailable == true)
         {
@@ -476,12 +477,6 @@ public partial class MainActivity : Activity
         try { tone?.StartTone(toneType, durationMs); } catch { }
     }
 
-    void NotImplemented(string message)
-    {
-        PlayTone(Android.Media.Tone.PropNack, 90);
-        Toast.MakeText(this, message, ToastLength.Short)?.Show();
-    }
-
     bool HandleBack()
     {
         if (screensaver != null) { HideScreensaver(); return true; }
@@ -493,6 +488,7 @@ public partial class MainActivity : Activity
             BuildHome();
             return true;
         }
+        if (resourceCancellation != null && !settingsVisible) { resourceCancellation.Cancel(); return true; }
         if (editingOverlay != null) { CloseFieldEditor(); return true; }
         if (settingsVisible) { SaveSettings(false); BuildHome(); return true; }
         return false;

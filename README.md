@@ -11,7 +11,8 @@ Android TV app for Homatics Box R 4K Plus to launch RetroArch and manage configu
 - Edit and test SMB connection settings in the app.
 - Choose a destination folder on the TV, then select platforms from SMB's `ROMs` folder to copy. Existing files of the same size are skipped.
 - Show the backgrounds as a screensaver after 45 seconds without input. Any button returns to the menu.
-- Copying RetroArch assets is planned.
+- Download box art for the games in RetroArch playlists from [libretro-thumbnails](https://github.com/libretro-thumbnails) on GitHub, and copy the app backgrounds to `RetroArch/wallpapers` for the RetroArch menu. Existing files are skipped.
+- Copying shaders and overlays is planned.
 
 ## Project structure
 

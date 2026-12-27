@@ -12,8 +12,8 @@ public partial class MainActivity
     long lastInteraction;
     Keycode? wakeKey;
 
-    // Typing, the confirmation window and ROM copying must stay visible.
-    bool ScreensaverBlocked => editingOverlay != null || configUpdateRunning || romCopyCancellation != null;
+    // Typing, the confirmation window and copying must stay visible.
+    bool ScreensaverBlocked => editingOverlay != null || configUpdateRunning || romCopyCancellation != null || resourceCancellation != null;
 
     public override void OnUserInteraction()
     {
