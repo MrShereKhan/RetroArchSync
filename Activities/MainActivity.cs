@@ -128,10 +128,18 @@ public partial class MainActivity : Activity
         preferredFocus?.PostDelayed(() => preferredFocus?.RequestFocus(), 500);
         if (preferences != null) _ = CheckSmbAccess();
         ContinueRestart();
+        StartIdleWatch();
+    }
+
+    protected override void OnPause()
+    {
+        StopIdleWatch();
+        base.OnPause();
     }
 
     public override bool DispatchKeyEvent(KeyEvent? e)
     {
+        if (HandleScreensaverKey(e)) return true;
         if (!settingsVisible && e?.Action == KeyEventActions.Down &&
             e.KeyCode is Keycode.DpadUp or Keycode.DpadDown or Keycode.DpadLeft or Keycode.DpadRight)
             pendingHomeFocus = null;
@@ -476,6 +484,7 @@ public partial class MainActivity : Activity
 
     bool HandleBack()
     {
+        if (screensaver != null) { HideScreensaver(); return true; }
         if (browserVisible) { BrowserBack(); return true; }
         if (romScreenVisible)
         {

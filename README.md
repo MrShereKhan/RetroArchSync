@@ -10,6 +10,7 @@ Android TV app for Homatics Box R 4K Plus to launch RetroArch and manage configu
 - Select the local config directory and browse SMB for a `.cfg` file using the TV file browser.
 - Edit and test SMB connection settings in the app.
 - Choose a destination folder on the TV, then select platforms from SMB's `ROMs` folder to copy. Existing files of the same size are skipped.
+- Show the backgrounds as a screensaver after 45 seconds without input. Any button returns to the menu.
 - Copying RetroArch assets is planned.
 
 ## Project structure
