@@ -224,7 +224,7 @@ public partial class MainActivity
         if (await PixelDialog.Confirm(this, menuBlurBitmap, "Готово. Відкрити RetroArch?",
             "Якщо RetroArch уже відкритий, він перезапуститься, щоб показати новий список. Незбережений прогрес гри зникне.",
             "Відкрити", "Пізніше") && !OpenRetroArchSetupIfNeeded())
-            RestartRetroArch(config.FullPath, File.ReadAllBytes(config.FullPath));
+            RestartRetroArch(config.FullPath, File.ReadAllBytes(config.FullPath), []);
     }
 
     static string DescribeSync(List<PlatformPlan> plans)

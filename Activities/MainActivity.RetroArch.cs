@@ -15,11 +15,13 @@ public partial class MainActivity
     const string LegacyStoragePermission = "android.permission.WRITE_EXTERNAL_STORAGE";
     const int BackupsToKeep = 5;
     const int RestartWindowMs = 10_000;
+    const int SmallFile = 256 * 1024;
 
     bool configUpdateRunning;
     long restartRequestedAt;
     byte[]? restartConfig;
     string? restartPath;
+    List<(string Path, byte[] Bytes)> restartFiles = [];
 
     ComponentName? FindRetroArch()
     {
@@ -122,8 +124,9 @@ public partial class MainActivity
         }
     }
 
-    void RestartRetroArch(string configPath, byte[] config)
+    void RestartRetroArch(string configPath, byte[] config, List<(string Path, byte[] Bytes)> files)
     {
+        restartFiles = files;
         restartPath = configPath;
         restartConfig = config;
         restartRequestedAt = Environment.TickCount64;
@@ -137,12 +140,17 @@ public partial class MainActivity
         if (restartPath is not { } path || restartConfig is not { } config) return;
         restartPath = null;
         restartConfig = null;
+        var files = restartFiles;
+        restartFiles = [];
         if (Environment.TickCount64 - restartRequestedAt > RestartWindowMs) return;
         Window?.DecorView?.PostDelayed(() =>
         {
             try
             {
                 if (HasDirectConfigAccess() && !SameConfig(path, SHA256.HashData(config))) ReplaceConfig(path, config);
+                // RetroArch may save its core options while it closes, so the small setup files are checked again.
+                foreach (var (file, content) in files)
+                    if (!File.Exists(file) || !SameConfig(file, SHA256.HashData(content))) ReplaceConfig(file, content);
                 LaunchRetroArch(path);
             }
             catch (Exception ex)
@@ -164,31 +172,64 @@ public partial class MainActivity
             return;
         }
         configUpdateRunning = true;
+        void Show(string text) { if (homeStatus != null) homeStatus.Text = text; }
+        var staging = Path.Combine(CacheDir!.AbsolutePath, "setup");
         try
         {
             if (!IPAddress.TryParse(connection.Host, out _)) throw new Exception("Перевір IP у налаштуваннях SMB.");
             var bytes = await Task.Run(() => SmbClientService.DownloadSmb(connection.Host, connection.Share,
                 connection.Path, connection.Username, connection.Password));
             var path = destination.FullPath;
-            if (File.Exists(path) && SameConfig(path, SHA256.HashData(bytes)))
+            // The config folder is RetroArch/config, so its parent is the RetroArch folder.
+            var root = Path.GetDirectoryName(destination.NormalizedDirectory);
+            Show("Перевіряю сетап…");
+            var setup = await Task.Run(() =>
             {
-                Toast.MakeText(this, "На ТВ уже та сама версія конфіга.", ToastLength.Short)?.Show();
+                using var remote = new SmbFiles(connection);
+                if (HasDirectConfigAccess() && !string.IsNullOrEmpty(root))
+                    return SetupService.Prepare(remote, connection.Path, root, staging, CancellationToken.None);
+                if (remote.List(SetupService.RemoteFolder(connection.Path)) != null)
+                    throw new SetupException("Для сетапа потрібен доступ до всіх файлів. Надай його в налаштуваннях SMB.");
+                return null;
+            });
+            var sameConfig = File.Exists(path) && SameConfig(path, SHA256.HashData(bytes));
+            if (sameConfig && setup is not { Empty: false })
+            {
+                if (setup != null) SetupService.SaveState(setup, root!);
+                Toast.MakeText(this, setup == null ? "На ТВ уже та сама версія конфіга." : $"На ТВ уже встановлено сетап {setup.Id}.", ToastLength.Short)?.Show();
                 LaunchWithLocalConfig();
                 return;
             }
-            if (!await (File.Exists(path) ? ConfirmConfigReplacement() : ConfirmNewConfig())) return;
+            if (!await ConfirmUpdate(setup, destination.FileName, File.Exists(path), sameConfig)) return;
+            var files = new List<(string Path, byte[] Bytes)>();
             if (HasDirectConfigAccess())
             {
-                BackupConfig(path);
-                ReplaceConfig(path, bytes);
+                Show("Записую файли…");
+                await Task.Run(() =>
+                {
+                    if (setup != null)
+                    {
+                        foreach (var change in setup.Changes.Where(c => new FileInfo(c.Staged).Length <= SmallFile))
+                            files.Add((Path.Combine(root!, change.Target), File.ReadAllBytes(change.Staged)));
+                        SetupService.Apply(setup, root!, DateTime.Now);
+                    }
+                    if (sameConfig) return;
+                    BackupConfig(path);
+                    ReplaceConfig(path, bytes);
+                });
             }
             else
             {
                 var folderUri = Android.Net.Uri.Parse(preferences.ConfigFolderUri!) ?? throw new Exception("Некоректна адреса папки.");
                 WriteConfigToSelectedFolder(folderUri, bytes, destination.FileName, SHA256.HashData(bytes));
             }
-            Toast.MakeText(this, "Конфіг оновлено.", ToastLength.Short)?.Show();
-            if (!OpenRetroArchSetupIfNeeded()) RestartRetroArch(path, bytes);
+            Toast.MakeText(this, setup == null ? "Конфіг оновлено." : $"Сетап {setup.Id} встановлено.", ToastLength.Short)?.Show();
+            if (!OpenRetroArchSetupIfNeeded()) RestartRetroArch(path, bytes, files);
+        }
+        catch (SetupException ex)
+        {
+            Android.Util.Log.Warn("RetroArchSync", "Setup rejected");
+            Toast.MakeText(this, ex.Message, ToastLength.Long)?.Show();
         }
         catch (SmbUserException ex)
         {
@@ -200,20 +241,31 @@ public partial class MainActivity
             Android.Util.Log.Warn("RetroArchSync", "Sync: " + ex.GetType().Name);
             Toast.MakeText(this, "Не вдалося оновити конфіг. Перевір налаштування й доступ до папки.", ToastLength.Long)?.Show();
         }
-        finally { configUpdateRunning = false; }
+        finally
+        {
+            configUpdateRunning = false;
+            try { if (Directory.Exists(staging)) Directory.Delete(staging, true); }
+            catch (IOException) { }
+            if (!IsDestroyed) RefreshConfigAvailability();
+        }
     }
 
-    Task<bool> ConfirmConfigReplacement() => PixelDialog.Confirm(this, menuBlurBitmap,
-        "Замінити конфіг на ТВ?",
-        "Конфіг на ТВ відрізняється від версії на SMB. Стару версію буде збережено в папці backups.\n\nЯкщо RetroArch відкритий, він перезапуститься. Незбережений прогрес гри зникне.",
-        "Замінити", "Скасувати");
-
     // The app cannot see whether RetroArch is running, so it always warns about the restart.
-    Task<bool> ConfirmNewConfig() => PixelDialog.Confirm(this, menuBlurBitmap,
-        "Записати конфіг на ТВ?",
-        "Такого файлу на ТВ ще немає, його буде додано з SMB.\n\nЯкщо RetroArch відкритий, він перезапуститься. Незбережений прогрес гри зникне.",
-        "Записати", "Скасувати");
-
+    Task<bool> ConfirmUpdate(SetupPlan? setup, string fileName, bool configExists, bool sameConfig)
+    {
+        const string restart = "Якщо RetroArch відкритий, він перезапуститься. Незбережений прогрес гри зникне.";
+        var config = sameConfig ? null : (configExists ? "змінити: " : "додати: ") + "config/" + fileName;
+        if (setup == null)
+            return PixelDialog.Confirm(this, menuBlurBitmap, configExists ? "Замінити конфіг на ТВ?" : "Записати конфіг на ТВ?",
+                "Для цього конфіга сетапа немає, оновиться лише конфіг.\n" + config + "\n\n"
+                + (configExists ? "Старий конфіг збережеться в папці backups. " : "") + restart,
+                configExists ? "Замінити" : "Записати", "Скасувати");
+        var lines = SetupService.Describe(setup).ToList();
+        if (config != null) lines.Insert(0, config);
+        return PixelDialog.Confirm(this, menuBlurBitmap, $"Встановити сетап {setup.Id}?",
+            $"{setup.Title}. Файлів зміниться: {lines.Count}. Старі збережуться в папці backups.\n{restart}\n\n" + string.Join("\n", lines),
+            "Встановити", "Скасувати");
+    }
     static bool SameConfig(string path, byte[] expectedHash)
     {
         using var current = File.OpenRead(path);

@@ -14,7 +14,17 @@ Android TV app for Homatics Box R 4K Plus to launch RetroArch and manage configu
 - Navigate with a gamepad: D-pad moves, A or Start selects, B goes back, L and R change the background. On 8BitDo M30, C also selects.
 - Show the backgrounds as a screensaver after 45 seconds without input. Any button returns to the menu.
 - Download box art for the games in RetroArch playlists from [libretro-thumbnails](https://github.com/libretro-thumbnails) on GitHub. Existing files are skipped.
-- Copying shaders and overlays is planned.
+- Install a setup together with the config: `Configs/Purple.cfg` uses the folder `Setups/Purple` on SMB, if it exists. Its `setup.txt` lists the files to copy. The app shows the changes and asks first, saves the old files to `config/backups` (last 5), removes files of the previous setup that the new one does not use, and adds a record to `RetroArch/setup-log.txt`.
+
+## Setups
+
+```text
+Назва: Purple ribbon
+fonts\menu.ttf -> fonts\  # menu font
+nes\FCEUmm.opt -> config\FCEUmm\  # core options
+```
+
+The left side is a file in the setup folder, the right side is a path inside the `RetroArch` folder on the TV. A path that ends with a slash keeps the file name. Text after `#` is a note shown in the app. Configs, saves, states, games and playlists cannot be a target.
 
 ## Project structure
 
