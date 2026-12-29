@@ -33,7 +33,7 @@ public partial class MainActivity : Activity
     View? preferredFocus;
     readonly List<PixelMenuButton> mainControls = new();
     static readonly string[] HomeTitles = { "Запустити", "Оновити конфіг", "Синхронізувати ігри", "Ресурси RetroArch", "Налаштування SMB" };
-    static readonly string[] HomeSubtitles = { "З конфігом на ТВ", "З SMB та запуск", "Ігри й обкладинки", "Обкладинки з GitHub" };
+    static readonly string[] HomeSubtitles = { "З конфігом на ТВ", "Вибір із SMB та запуск", "Ігри й обкладинки", "Обкладинки з GitHub" };
     int menuTitleSize, menuSubtitleSize;
     readonly string[] homeBackgrounds =
     {
@@ -328,9 +328,10 @@ public partial class MainActivity : Activity
         RestoreHomeFocus();
         if (smbStatusAvailable == true)
         {
-            if (homeStatus != null) homeStatus.Text = !configFileReady ? "Файл конфіга SMB недоступний."
-                : !configFolderReady ? "Перевір локальну папку й доступ у налаштуваннях SMB."
-                : "SMB і конфіг готові до запуску.";
+            if (homeStatus != null) homeStatus.Text = !configFileReady ? "У папці конфігів на SMB немає файлів .cfg."
+                : !configFolderReady ? "Перевір папку RetroArch і доступ у налаштуваннях SMB."
+                : File.Exists(preferences.LoadDestination().FullPath) ? "SMB доступний. Конфіг на ТВ: " + Path.GetFileNameWithoutExtension(preferences.CurrentConfig)
+                : "SMB доступний. Натисни «Оновити конфіг».";
         }
     }
 

@@ -10,7 +10,7 @@ namespace RetroArchSync;
 public partial class MainActivity
 {
     bool browserVisible;
-    bool browserSelectFile;
+    bool browserRemote;
     string? browserPath;
     readonly Dictionary<string, View> browserFocusViews = new();
 
@@ -29,7 +29,7 @@ public partial class MainActivity
 
     void BrowseConfigDirectory()
     {
-        browserSelectFile = false;
+        browserRemote = false;
         ShowBrowser(null);
     }
 
@@ -55,6 +55,8 @@ public partial class MainActivity
         {
             if (version != smbBrowseVersion) return;
             Toast.MakeText(this, ex is SmbUserException ? ex.Message : "Не вдалося відкрити папку SMB.", ToastLength.Long)?.Show();
+            // A saved folder that no longer exists must not block the choice of another one.
+            if (!browserVisible && directory.Length > 0) _ = BrowseSmb("");
         }
     }
 
@@ -69,7 +71,7 @@ public partial class MainActivity
         Place(root, panel, .04f, .035f, .92f, .93f);
         var width = Resources?.DisplayMetrics?.WidthPixels ?? 1;
         var height = Resources?.DisplayMetrics?.HeightPixels ?? 1;
-        var title = new PixelTextView(this, romDirectoryBrowsing ? "Папка призначення ROM" : browserSelectFile ? "Вибір конфіга" : "Вибір папки", Color.Rgb(255, 250, 235), (int)(width * .039f));
+        var title = new PixelTextView(this, romDirectoryBrowsing ? "Папка призначення ROM" : browserRemote ? "Папка конфігів на SMB" : "Папка RetroArch на ТВ", Color.Rgb(255, 250, 235), (int)(width * .039f));
         Place(root, title, .065f, .055f, .7f, .065f);
         var breadcrumb = new PixelTextView(this, remoteEntries != null ? preferences.LoadSmb().Share + "/" + directory : directory ?? "Сховища", Color.Rgb(135, 244, 189), (int)(width * .024f));
         breadcrumb.Ellipsize = TextUtils.TruncateAt.Middle;
@@ -99,10 +101,6 @@ public partial class MainActivity
                 entries.Add(("..", "..", true));
                 entries.AddRange(Directory.GetDirectories(directory).OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
                     .Select(p => (Path.GetFileName(p), p, true)));
-                if (browserSelectFile)
-                    entries.AddRange(Directory.GetFiles(directory).OrderBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
-                        .Where(p => p.EndsWith(".cfg", StringComparison.OrdinalIgnoreCase))
-                        .Select(p => (Path.GetFileName(p), p, false)));
             }
         }
         catch (Exception ex)
@@ -115,7 +113,7 @@ public partial class MainActivity
         View? requested = null;
         foreach (var entry in entries)
         {
-            var selectable = entry.Folder || browserSelectFile;
+            var selectable = entry.Folder;
             var row = new FrameLayout(this) { Focusable = selectable, Clickable = selectable, ContentDescription = entry.Name };
             row.Id = View.GenerateViewId();
             row.Background = PixelPanel(Color.Rgb(22, 38, 61), Color.Rgb(43, 65, 88));
@@ -141,21 +139,10 @@ public partial class MainActivity
                     if (remoteEntries != null)
                     {
                         if (entry.Path == "..") BrowserBack();
-                        else if (entry.Folder) _ = BrowseSmb(entry.Path);
-                        else
-                        {
-                            preferences.SaveSmb(preferences.LoadSmb() with { Path = entry.Path });
-                            CloseBrowser();
-                        }
+                        else _ = BrowseSmb(entry.Path);
                     }
                     else if (entry.Path == "..") BrowserBack();
-                    else if (entry.Folder) ShowBrowser(entry.Path);
-                    else
-                    {
-                        preferences.SaveDestinationFile(Path.GetDirectoryName(entry.Path)!, Path.GetFileName(entry.Path));
-                        Toast.MakeText(this, "Конфіг вибрано.", ToastLength.Short)?.Show();
-                        CloseBrowser();
-                    }
+                    else ShowBrowser(entry.Path);
                 };
                 first ??= row;
                 if (entry.Path == focusPath) requested = row;
@@ -180,7 +167,7 @@ public partial class MainActivity
             if (browserPath == null) return;
             SelectConfigDirectory(browserPath);
             CloseBrowser();
-        }, directory != null && !browserSelectFile);
+        }, directory != null);
         var cancel = BrowserAction(root, "Скасувати", .72f, .465f, CloseBrowser, true);
         var hint = new PixelTextView(this, "OK або A  відкрити     Назад або B  попередня папка", Color.Rgb(151, 174, 196), (int)(width * .019f));
         Place(root, hint, .065f, .875f, .85f, .055f);
@@ -224,7 +211,7 @@ public partial class MainActivity
     {
         if (browserPath == null) { CloseBrowser(); return; }
         var current = browserPath;
-        if (browserSelectFile)
+        if (browserRemote)
         {
             if (current.Length == 0) CloseBrowser();
             else

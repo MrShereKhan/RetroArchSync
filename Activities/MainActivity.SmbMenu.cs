@@ -5,6 +5,7 @@ using Android.Views;
 using Android.Views.InputMethods;
 using Android.Widget;
 using Android.Graphics.Drawables;
+using Path = System.IO.Path;
 
 namespace RetroArchSync;
 
@@ -42,8 +43,8 @@ public partial class MainActivity
         share = AddField(form, "SMB-ресурс", connection.Share, InputTypes.ClassText);
         username = AddField(form, "Користувач", connection.Username, InputTypes.ClassText);
         password = AddField(form, "Пароль", connection.Password, InputTypes.ClassText | InputTypes.TextVariationPassword);
-        remotePath = AddField(form, "Конфіг SMB", connection.Path, InputTypes.ClassText, ChooseSmbConfig);
-        configFile = AddField(form, "Локальний конфіг", destination.NormalizedDirectory, InputTypes.ClassText, ChooseConfigDirectory);
+        remotePath = AddField(form, "Папка конфігів", connection.ConfigFolder.Length == 0 ? "/" : connection.ConfigFolder, InputTypes.ClassText, ChooseSmbFolder);
+        configFile = AddField(form, "Папка RetroArch", Path.GetDirectoryName(destination.NormalizedDirectory) ?? "", InputTypes.ClassText, ChooseConfigDirectory);
         Place(root, panel, .09f, .17f, .82f, .56f);
 
         AddSettingsAction(root, blur, "Назад", .09f, .035f, .20f, .10f,
@@ -61,20 +62,16 @@ public partial class MainActivity
         _ = CheckSmbAccess();
     }
 
-    void ChooseConfigDirectory() => OpenConfigBrowser(false);
-
-    void ChooseSmbConfig()
+    void ChooseSmbFolder()
     {
         SaveSettings(false);
-        browserSelectFile = true;
-        var path = preferences.LoadSmb().Path.Replace('\\', '/');
-        var slash = path.LastIndexOf('/');
-        _ = BrowseSmb(slash < 0 ? "" : path[..slash]);
+        browserRemote = true;
+        _ = BrowseSmb(preferences.LoadSmb().ConfigFolder);
     }
 
-    void OpenConfigBrowser(bool selectFile)
+    void ChooseConfigDirectory()
     {
-        browserSelectFile = selectFile;
+        browserRemote = false;
         if (OperatingSystem.IsAndroidVersionAtLeast(30) && Android.OS.Environment.IsExternalStorageManager)
         {
             BrowseConfigDirectory();
@@ -109,9 +106,17 @@ public partial class MainActivity
             romDestinationConfirmed = true;
             return;
         }
-        preferences.SaveDestinationDirectory(directory);
+        if (browserRemote)
+        {
+            preferences.SaveSmb(preferences.LoadSmb() with { ConfigFolder = directory });
+            Toast.MakeText(this, "Папку конфігів збережено.", ToastLength.Short)?.Show();
+            return;
+        }
+        // The user picks the RetroArch folder. Configs are kept in its config folder.
+        preferences.SaveDestinationDirectory(Path.GetFileName(directory) == "config" ? directory : Path.Combine(directory, "config"));
+        EnsureDirectConfigDirectory();
         RefreshConfigAvailability();
-        Toast.MakeText(this, "Шлях конфіга збережено.", ToastLength.Short)?.Show();
+        Toast.MakeText(this, "Папку RetroArch збережено.", ToastLength.Short)?.Show();
     }
 
     TextView CreateSmbStatusView()

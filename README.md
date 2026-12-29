@@ -7,7 +7,7 @@ Android TV app for Homatics Box R 4K Plus to launch RetroArch and manage configu
 - Launch RetroArch with the config stored on the TV. RetroArch saves its changes to the same file.
 - Replace that config with the SMB version on request. The previous file is kept in `backups` (last 5), and a running RetroArch is restarted.
 - Open the RetroArch start screen after an install or update, so it can request storage access and unpack its assets.
-- Select the local config directory and browse SMB for a `.cfg` file using the TV file browser.
+- Set the SMB folder with configs and the RetroArch folder on the TV once, using the TV file browser. "Оновити конфіг" then lists the configs from SMB and marks the installed one and those with a setup.
 - Edit and test SMB connection settings in the app.
 - Sync the selected platforms from SMB's `ROMs` and `Covers` folders (`ROMs/NES`, `Covers/NES`). The app compares SMB with the TV, shows the changes and asks before it removes games that are no longer on SMB. Saves are never touched.
 - Write the RetroArch playlist for NES, SNES, MegaDrive and PS1, so no scan is needed. NES games use FCEUmm. The previous playlist is kept as `.lpl.bak`.

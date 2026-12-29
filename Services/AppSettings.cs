@@ -62,31 +62,36 @@ sealed class AppSettings
     public ConfigDestination LoadDestination()
     {
         var directory = preferences.GetString("configDirectory", ConfigDestination.Default.DirectoryPath) ?? "";
-        var remotePath = LoadSmb().Path.Replace('\\', '/');
-        var fileName = remotePath.Split('/').LastOrDefault() ?? "";
-        return new ConfigDestination(directory, fileName);
+        return new ConfigDestination(directory, CurrentConfig);
     }
+
+    // Name of the config that was installed last. "Запустити" opens it.
+    public string CurrentConfig
+    {
+        get => preferences.GetString("currentConfig", null) ?? LegacyConfigPath.Split('/')[^1];
+        set => preferences.Edit()!.PutString("currentConfig", value)!.Apply();
+    }
+
+    // Versions before 1.4 kept the folder and the file in one value.
+    string LegacyConfigPath => (preferences.GetString("path", null) ?? "Configs/RetroArch-master.cfg").Trim().Replace('\\', '/');
+
+    string LegacyConfigFolder => LegacyConfigPath.LastIndexOf('/') is > 0 and var slash ? LegacyConfigPath[..slash] : "";
 
     public void SaveDestinationDirectory(string directory) =>
         preferences.Edit()!.PutString("configDirectory", directory)!.Apply();
-
-    public void SaveDestinationFile(string directory, string fileName) => preferences.Edit()!
-        .PutString("configDirectory", directory)!
-        .PutString("configFileName", fileName)!
-        .Apply();
 
     public SmbConnection LoadSmb() => new(
         preferences.GetString("host", "")?.Trim() ?? "",
         preferences.GetString("share", "")?.Trim() ?? "",
         preferences.GetString("username", "")?.Trim() ?? "",
         preferences.GetString("password", "") ?? "",
-        preferences.GetString("path", "Configs/RetroArch-master.cfg")?.Trim() ?? "");
+        preferences.GetString("configFolder", null) ?? LegacyConfigFolder);
 
     public void SaveSmb(SmbConnection connection) => preferences.Edit()!
         .PutString("host", connection.Host)!
         .PutString("share", connection.Share)!
         .PutString("username", connection.Username)!
         .PutString("password", connection.Password)!
-        .PutString("path", connection.Path)!
+        .PutString("configFolder", connection.ConfigFolder)!
         .Apply();
 }

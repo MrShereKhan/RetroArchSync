@@ -39,7 +39,7 @@ public partial class MainActivity
             return;
         }
         romDirectoryBrowsing = true;
-        browserSelectFile = false;
+        browserRemote = false;
         var directory = preferences.RomDirectory;
         ShowBrowser(Directory.Exists(directory) ? directory : null);
     }

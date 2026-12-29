@@ -13,7 +13,7 @@ public partial class MainActivity
         var previous = preferences.LoadSmb();
         preferences.SaveSmb(new SmbConnection(
             host.Text?.Trim() ?? "", share.Text?.Trim() ?? "", username.Text?.Trim() ?? "",
-            password.Text ?? "", remotePath.Text?.Trim().Replace('\\', '/').TrimStart('/') ?? ""));
+            password.Text ?? "", remotePath.Text?.Trim().Replace('\\', '/').Trim('/') ?? ""));
         if (previous != preferences.LoadSmb())
         {
             smbCheckVersion++;
@@ -24,6 +24,11 @@ public partial class MainActivity
         }
         if (showStatus) SetSmbStatus("Параметри збережено.", null);
     }
+
+    static List<string> ListConfigs(SmbConnection connection) =>
+        SmbClientService.ListDirectory(connection, connection.ConfigFolder)
+            .Where(e => !e.Folder && e.Name.EndsWith(".cfg", StringComparison.OrdinalIgnoreCase))
+            .Select(e => e.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
 
     async Task TestConnection()
     {
@@ -59,10 +64,9 @@ public partial class MainActivity
             SetSmbStatus("З’єднання встановлено. Ресурс доступний.", true);
             try
             {
-                await Task.Run(() => SmbClientService.DownloadSmb(connection.Host, connection.Share,
-                    connection.Path, connection.Username, connection.Password));
+                var configs = await Task.Run(() => ListConfigs(connection));
                 if (version != smbCheckVersion) return;
-                configFileReady = true;
+                configFileReady = configs.Count > 0;
             }
             catch (Exception ex)
             {

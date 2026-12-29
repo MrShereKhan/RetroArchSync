@@ -165,7 +165,6 @@ public partial class MainActivity
     {
         if (configUpdateRunning) return;
         var connection = preferences.LoadSmb();
-        var destination = preferences.LoadDestination();
         if (!HasConfigFolderAccess())
         {
             Toast.MakeText(this, "Надай доступ до папки в налаштуваннях SMB.", ToastLength.Long)?.Show();
@@ -177,8 +176,13 @@ public partial class MainActivity
         try
         {
             if (!IPAddress.TryParse(connection.Host, out _)) throw new Exception("Перевір IP у налаштуваннях SMB.");
+            var fileName = await ChooseConfig(connection);
+            if (fileName == null) return;
+            var configPath = connection.ConfigFolder.Length == 0 ? fileName : connection.ConfigFolder + "/" + fileName;
+            var destination = preferences.LoadDestination() with { FileName = fileName };
+            Show("Читаю конфіг…");
             var bytes = await Task.Run(() => SmbClientService.DownloadSmb(connection.Host, connection.Share,
-                connection.Path, connection.Username, connection.Password));
+                configPath, connection.Username, connection.Password));
             var path = destination.FullPath;
             // The config folder is RetroArch/config, so its parent is the RetroArch folder.
             var root = Path.GetDirectoryName(destination.NormalizedDirectory);
@@ -187,8 +191,8 @@ public partial class MainActivity
             {
                 using var remote = new SmbFiles(connection);
                 if (HasDirectConfigAccess() && !string.IsNullOrEmpty(root))
-                    return SetupService.Prepare(remote, connection.Path, root, staging, CancellationToken.None);
-                if (remote.List(SetupService.RemoteFolder(connection.Path)) != null)
+                    return SetupService.Prepare(remote, configPath, root, staging, CancellationToken.None);
+                if (remote.List(SetupService.RemoteFolder(configPath)) != null)
                     throw new SetupException("Для сетапа потрібен доступ до всіх файлів. Надай його в налаштуваннях SMB.");
                 return null;
             });
@@ -196,6 +200,7 @@ public partial class MainActivity
             if (sameConfig && setup is not { Empty: false })
             {
                 if (setup != null) SetupService.SaveState(setup, root!);
+                preferences.CurrentConfig = fileName;
                 Toast.MakeText(this, setup == null ? "На ТВ уже та сама версія конфіга." : $"На ТВ уже встановлено сетап {setup.Id}.", ToastLength.Short)?.Show();
                 LaunchWithLocalConfig();
                 return;
@@ -223,6 +228,8 @@ public partial class MainActivity
                 var folderUri = Android.Net.Uri.Parse(preferences.ConfigFolderUri!) ?? throw new Exception("Некоректна адреса папки.");
                 WriteConfigToSelectedFolder(folderUri, bytes, destination.FileName, SHA256.HashData(bytes));
             }
+            // Only an installed config becomes the current one, so Cancel changes nothing.
+            preferences.CurrentConfig = fileName;
             Toast.MakeText(this, setup == null ? "Конфіг оновлено." : $"Сетап {setup.Id} встановлено.", ToastLength.Short)?.Show();
             if (!OpenRetroArchSetupIfNeeded()) RestartRetroArch(path, bytes, files);
         }
@@ -248,6 +255,28 @@ public partial class MainActivity
             catch (IOException) { }
             if (!IsDestroyed) RefreshConfigAvailability();
         }
+    }
+
+    // Returns null when the window was closed without a choice.
+    async Task<string?> ChooseConfig(SmbConnection connection)
+    {
+        var (configs, setups) = await Task.Run(() =>
+        {
+            using var remote = new SmbFiles(connection);
+            var folder = SetupService.RemoteFolder(connection.ConfigFolder + "/x.cfg");
+            var names = (remote.List(folder[..folder.LastIndexOf('/')]) ?? []).Where(e => e.Folder).Select(e => e.Name);
+            return (ListConfigs(connection), names.ToHashSet(StringComparer.OrdinalIgnoreCase));
+        });
+        if (IsDestroyed) return null;
+        if (configs.Count == 0) throw new SetupException("У папці конфігів на SMB немає файлів .cfg.");
+        // Configs with a setup come first: they are the ones made for this window.
+        configs = configs.OrderByDescending(c => setups.Contains(Path.GetFileNameWithoutExtension(c))).ToList();
+        var current = File.Exists(preferences.LoadDestination().FullPath)
+            ? configs.FindIndex(c => string.Equals(c, preferences.CurrentConfig, StringComparison.OrdinalIgnoreCase)) : -1;
+        var labels = configs.Select((c, i) => Path.GetFileNameWithoutExtension(c)
+            + (setups.Contains(Path.GetFileNameWithoutExtension(c)) ? " · сетап" : "") + (i == current ? " · зараз на ТВ" : "")).ToArray();
+        var choice = await PixelDialog.Pick(this, menuBlurBitmap, "Який конфіг установити?", labels, Math.Max(0, current));
+        return choice < 0 ? null : configs[choice];
     }
 
     // The app cannot see whether RetroArch is running, so it always warns about the restart.
