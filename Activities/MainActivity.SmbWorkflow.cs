@@ -18,8 +18,8 @@ public partial class MainActivity
         {
             smbCheckVersion++;
             checkingConnection = null;
+            checkedConnection = null;
             configFileReady = false;
-            if (testButton != null) testButton.Enabled = true;
             SetSmbStatus("Параметри змінено. Перевір з’єднання.", null);
         }
         if (showStatus) SetSmbStatus("Параметри збережено.", null);
@@ -36,13 +36,22 @@ public partial class MainActivity
         await CheckSmbAccess(playSound: true);
     }
 
+    // The connection that the shown status belongs to.
+    SmbConnection? checkedConnection;
+
     async Task CheckSmbAccess(bool playSound = false)
     {
         var connection = preferences.LoadSmb();
-        if (checkingConnection == connection) return;
-        configFileReady = false;
-        smbStatusAvailable = null;
-        RefreshConfigAvailability();
+        // The check button always starts a new check and drops the result of the running one.
+        if (checkingConnection == connection && !playSound) return;
+        // A repeated check of the same connection keeps the known result until the new one arrives.
+        var quiet = checkedConnection == connection && !playSound;
+        if (!quiet)
+        {
+            configFileReady = false;
+            smbStatusAvailable = null;
+            RefreshConfigAvailability();
+        }
         if (!connection.Complete)
         {
             SetSmbStatus("Заповни всі поля SMB для перевірки доступу.", null);
@@ -55,24 +64,19 @@ public partial class MainActivity
         }
         var version = ++smbCheckVersion;
         checkingConnection = connection;
-        if (testButton != null) testButton.Enabled = false;
-        SetSmbStatus("Перевіряю з’єднання…", null);
+        if (!quiet) SetSmbStatus("Перевіряю з’єднання…", null);
         try
         {
             await Task.Run(() => SmbClientService.ProbeSmb(connection.Host, connection.Share, connection.Username, connection.Password));
-            if (version != smbCheckVersion) return;
-            SetSmbStatus("З’єднання встановлено. Ресурс доступний.", true);
-            try
-            {
-                var configs = await Task.Run(() => ListConfigs(connection));
-                if (version != smbCheckVersion) return;
-                configFileReady = configs.Count > 0;
-            }
+            var ready = false;
+            try { ready = (await Task.Run(() => ListConfigs(connection))).Count > 0; }
             catch (Exception ex)
             {
                 Android.Util.Log.Warn("RetroArchSync", "Config check: " + ex.GetType().Name);
             }
-            RefreshConfigAvailability();
+            if (version != smbCheckVersion) return;
+            configFileReady = ready;
+            if (!quiet || smbStatusAvailable != true) SetSmbStatus("З’єднання встановлено. Ресурс доступний.", true);
             if (playSound) PlayTone(Android.Media.Tone.PropAck, 100);
         }
         catch (SmbUserException ex)
@@ -94,7 +98,7 @@ public partial class MainActivity
             if (version == smbCheckVersion)
             {
                 checkingConnection = null;
-                if (testButton != null) testButton.Enabled = true;
+                checkedConnection = connection;
                 RefreshConfigAvailability();
             }
         }

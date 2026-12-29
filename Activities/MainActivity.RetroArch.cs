@@ -176,6 +176,7 @@ public partial class MainActivity
         try
         {
             if (!IPAddress.TryParse(connection.Host, out _)) throw new Exception("Перевір IP у налаштуваннях SMB.");
+            Show("Читаю список конфігів…");
             var fileName = await ChooseConfig(connection);
             if (fileName == null) return;
             var configPath = connection.ConfigFolder.Length == 0 ? fileName : connection.ConfigFolder + "/" + fileName;

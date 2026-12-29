@@ -322,11 +322,15 @@ public partial class MainActivity : Activity
     {
         configFolderReady = HasConfigFolderAccess();
         if (mainControls.Count != 5 || settingsVisible) return;
-        SetMenuAvailable(1, smbStatusAvailable == true && configFileReady && configFolderReady);
-        SetMenuAvailable(2, smbStatusAvailable == true);
-        SetMenuAvailable(3, HasDirectConfigAccess());
-        RestoreHomeFocus();
-        if (smbStatusAvailable == true)
+        // The buttons always stay active, so a check in the background cannot move the focus.
+        // A dimmed button explains the problem when it is pressed.
+        void Dim(int index, bool dim) => mainControls[index].Alpha = dim ? .45f : 1f;
+        var smbFailed = smbStatusAvailable == false;
+        Dim(1, smbFailed || !configFolderReady || smbStatusAvailable == true && !configFileReady);
+        Dim(2, smbFailed);
+        Dim(3, !HasDirectConfigAccess());
+        // A running task shows its own progress in the status line.
+        if (smbStatusAvailable == true && !configUpdateRunning && resourceCancellation == null)
         {
             if (homeStatus != null) homeStatus.Text = !configFileReady ? "У папці конфігів на SMB немає файлів .cfg."
                 : !configFolderReady ? "Перевір папку RetroArch і доступ у налаштуваннях SMB."
@@ -338,27 +342,12 @@ public partial class MainActivity : Activity
     void RestoreHomeFocus()
     {
         if (settingsVisible || mainControls.Count != 5 || pendingHomeFocus is not int index) return;
-        var target = mainControls[index].Enabled ? mainControls[index] : mainControls[0];
+        var target = mainControls[index];
         preferredFocus = target;
         target.Post(() =>
         {
             if (!settingsVisible && pendingHomeFocus != null) target.RequestFocus();
         });
-    }
-
-    void SetMenuAvailable(int index, bool available)
-    {
-        var button = mainControls[index];
-        button.Enabled = available;
-        button.Focusable = available;
-        button.Clickable = available;
-        button.Alpha = available ? 1f : .45f;
-        if (!available && activeControl == index)
-        {
-            activeControl = 0;
-            preferredFocus = mainControls[0];
-            preferredFocus.RequestFocus();
-        }
     }
 
     bool HasConfigFolderAccess()
@@ -460,13 +449,6 @@ public partial class MainActivity : Activity
     void SelectMainControl(int index, bool playSound)
     {
         if (mainControls.Count != 5) return;
-        if (!mainControls[index].Enabled)
-        {
-            if (index is 2 or 3 && activeControl is 0 or 1) index = 4;
-            else if (index is 2 or 3 && activeControl == 4) index = lastColumn;
-            else return;
-        }
-        if (!mainControls[index].Enabled) return;
         if (index == activeControl && mainControls[index].HasFocus) return;
         mainControls[index].RequestFocus();
     }

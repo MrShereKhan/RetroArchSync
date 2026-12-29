@@ -17,7 +17,6 @@ public partial class MainActivity
     FrameLayout? settingsRoot, editingOverlay;
     EditText? fieldEditor;
     TextView? editingSource;
-    FrameLayout testButton = null!;
     bool openBrowserAfterPermission;
 
     void BuildSmbSettings()
@@ -49,11 +48,10 @@ public partial class MainActivity
 
         AddSettingsAction(root, blur, "Назад", .09f, .035f, .20f, .10f,
             () => { SaveSettings(false); BuildHome(); }, backArrow: true);
-        testButton = AddSettingsAction(root, blur, "Перевірити SMB", .30f, .75f, .40f, .10f,
+        AddSettingsAction(root, blur, "Перевірити SMB", .30f, .75f, .40f, .10f,
             () => _ = TestConnection());
         status = CreateSmbStatusView();
         Place(root, status, .09f, .87f, .82f, .075f);
-        testButton.Enabled = checkingConnection == null;
 
         var lastFocus = preferences.GetFocus("settings");
         preferredFocus = lastFocus != null && settingsFocusViews.TryGetValue(lastFocus, out var last) ? last : host;
