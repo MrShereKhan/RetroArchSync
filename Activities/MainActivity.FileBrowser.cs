@@ -182,7 +182,7 @@ public partial class MainActivity
             CloseBrowser();
         }, directory != null && !browserSelectFile);
         var cancel = BrowserAction(root, "Скасувати", .72f, .465f, CloseBrowser, true);
-        var hint = new PixelTextView(this, "OK  відкрити     Назад  попередня папка", Color.Rgb(151, 174, 196), (int)(width * .019f));
+        var hint = new PixelTextView(this, "OK або A  відкрити     Назад або B  попередня папка", Color.Rgb(151, 174, 196), (int)(width * .019f));
         Place(root, hint, .065f, .875f, .85f, .055f);
         preferredFocus = requested ?? (savedFocus != null && browserFocusViews.TryGetValue(savedFocus, out var saved) ? saved : null)
             ?? first ?? cancel;

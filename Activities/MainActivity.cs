@@ -145,10 +145,29 @@ public partial class MainActivity : Activity
     public override bool DispatchKeyEvent(KeyEvent? e)
     {
         if (HandleScreensaverKey(e)) return true;
-        if (!settingsVisible && e?.Action == KeyEventActions.Down &&
+        // While a field is edited, the buttons belong to the on-screen keyboard.
+        if (e == null || editingOverlay != null) return base.DispatchKeyEvent(e);
+        var mapped = Gamepad.Map(e);
+        if (mapped == Keycode.Unknown) return true;
+        if (mapped == Keycode.Back)
+        {
+            // On the home screen B does nothing, so it cannot close the app by accident.
+            if (e.Action == KeyEventActions.Up && !e.IsCanceled) HandleBack();
+            return true;
+        }
+        var key = mapped is { } code ? Gamepad.WithKey(e, code) : e;
+        if (Gamepad.IsHeldConfirm(key)) return true;
+        return HandleMenuKey(key) || mapped != null;
+    }
+
+    bool HandleMenuKey(KeyEvent e)
+    {
+        // The remote changes the background when Up or Down is held, so it moves on release. A gamepad has L and R for that.
+        var remote = !Gamepad.IsSource(e);
+        if (!settingsVisible && e.Action == KeyEventActions.Down &&
             e.KeyCode is Keycode.DpadUp or Keycode.DpadDown or Keycode.DpadLeft or Keycode.DpadRight)
             pendingHomeFocus = null;
-        if (settingsVisible && editingOverlay == null && e?.KeyCode is Keycode.DpadCenter or Keycode.Enter or Keycode.NumpadEnter
+        if (settingsVisible && editingOverlay == null && e.KeyCode is Keycode.DpadCenter or Keycode.Enter or Keycode.NumpadEnter
             && CurrentFocus is TextView focused && (focused == host || focused == share || focused == username || focused == password
                 || focused == remotePath || focused == configFile))
         {
@@ -156,7 +175,7 @@ public partial class MainActivity : Activity
             return true;
         }
 
-        if (!settingsVisible && mainControls.Count == 5 && e?.KeyCode == Keycode.DpadUp)
+        if (!settingsVisible && mainControls.Count == 5 && remote && e.KeyCode == Keycode.DpadUp)
         {
             if (e.Action == KeyEventActions.Down)
             {
@@ -176,7 +195,7 @@ public partial class MainActivity : Activity
             }
         }
 
-        if (!settingsVisible && mainControls.Count == 5 && e?.KeyCode == Keycode.DpadDown)
+        if (!settingsVisible && mainControls.Count == 5 && remote && e.KeyCode == Keycode.DpadDown)
         {
             if (e.Action == KeyEventActions.Down)
             {
@@ -196,21 +215,21 @@ public partial class MainActivity : Activity
             }
         }
 
-        if (!settingsVisible && !romScreenVisible && !browserVisible && e?.Action == KeyEventActions.Down)
+        if (!settingsVisible && !romScreenVisible && !browserVisible && e.Action == KeyEventActions.Down)
         {
-            if (e.KeyCode is Keycode.PageUp or Keycode.ButtonL1)
+            if (e.KeyCode == Keycode.PageUp)
             {
                 if (e.RepeatCount == 0) CycleHomeBackground(-1);
                 return true;
             }
-            if (e.KeyCode is Keycode.PageDown or Keycode.ButtonR1)
+            if (e.KeyCode == Keycode.PageDown)
             {
                 if (e.RepeatCount == 0) CycleHomeBackground(1);
                 return true;
             }
         }
 
-        if (!settingsVisible && mainControls.Count == 5 && e?.Action == KeyEventActions.Down)
+        if (!settingsVisible && mainControls.Count == 5 && e.Action == KeyEventActions.Down)
         {
             int next = activeControl;
             switch (e.KeyCode)

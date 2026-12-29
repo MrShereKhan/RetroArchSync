@@ -22,7 +22,7 @@ static class PixelDialog
         int screenWidth = metrics.WidthPixels, screenHeight = metrics.HeightPixels;
         int Size(float part) => Math.Max(8, (int)(screenWidth * part) / 8 * 8);
 
-        var dialog = new Dialog(context, Android.Resource.Style.ThemeTranslucentNoTitleBarFullScreen);
+        var dialog = new GamepadDialog(context, Android.Resource.Style.ThemeTranslucentNoTitleBarFullScreen);
         var root = new FrameLayout(context);
         root.SetBackgroundColor(Color.Argb(170, 5, 10, 20));
 
