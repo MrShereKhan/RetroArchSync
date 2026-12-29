@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationId>com.illia.retrogamessync</ApplicationId>
-    <ApplicationVersion>10</ApplicationVersion>
+    <ApplicationVersion>11</ApplicationVersion>
     <ApplicationDisplayVersion>1.4</ApplicationDisplayVersion>
     <RetroBuildNumber>$([System.DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))</RetroBuildNumber>
     <TargetSdkVersion>36</TargetSdkVersion>

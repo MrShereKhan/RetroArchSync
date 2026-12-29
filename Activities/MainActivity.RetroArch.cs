@@ -185,6 +185,9 @@ public partial class MainActivity
             var bytes = await Task.Run(() => SmbClientService.DownloadSmb(connection.Host, connection.Share,
                 configPath, connection.Username, connection.Password));
             var path = destination.FullPath;
+            var installed = preferences.LoadDestination().FullPath;
+            var keepsPersonal = HasDirectConfigAccess() && File.Exists(installed);
+            if (keepsPersonal) bytes = PersonalSettings.Keep(bytes, File.ReadAllBytes(installed));
             // The config folder is RetroArch/config, so its parent is the RetroArch folder.
             var root = Path.GetDirectoryName(destination.NormalizedDirectory);
             Show("Перевіряю сетап…");
@@ -206,7 +209,7 @@ public partial class MainActivity
                 LaunchWithLocalConfig();
                 return;
             }
-            if (!await ConfirmUpdate(setup, destination.FileName, File.Exists(path), sameConfig)) return;
+            if (!await ConfirmUpdate(setup, destination.FileName, File.Exists(path), sameConfig, keepsPersonal)) return;
             var files = new List<(string Path, byte[] Bytes)>();
             if (HasDirectConfigAccess())
             {
@@ -217,7 +220,7 @@ public partial class MainActivity
                     {
                         foreach (var change in setup.Changes.Where(c => new FileInfo(c.Staged).Length <= SmallFile))
                             files.Add((Path.Combine(root!, change.Target), File.ReadAllBytes(change.Staged)));
-                        SetupService.Apply(setup, root!, DateTime.Now);
+                        SetupService.Apply(setup, root!, DateTime.Now, sameConfig ? null : "конфіг: config/" + fileName);
                     }
                     if (sameConfig) return;
                     BackupConfig(path);
@@ -281,9 +284,10 @@ public partial class MainActivity
     }
 
     // The app cannot see whether RetroArch is running, so it always warns about the restart.
-    Task<bool> ConfirmUpdate(SetupPlan? setup, string fileName, bool configExists, bool sameConfig)
+    Task<bool> ConfirmUpdate(SetupPlan? setup, string fileName, bool configExists, bool sameConfig, bool keepsPersonal)
     {
-        const string restart = "Якщо RetroArch відкритий, він перезапуститься. Незбережений прогрес гри зникне.";
+        var restart = (keepsPersonal ? PersonalSettings.Description + "\n" : "")
+            + "Якщо RetroArch відкритий, він перезапуститься. Незбережений прогрес гри зникне.";
         var config = sameConfig ? null : (configExists ? "змінити: " : "додати: ") + "config/" + fileName;
         if (setup == null)
             return PixelDialog.Confirm(this, menuBlurBitmap, configExists ? "Замінити конфіг на ТВ?" : "Записати конфіг на ТВ?",

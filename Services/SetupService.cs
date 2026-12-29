@@ -108,7 +108,7 @@ static class SetupService
     }
 
     // Returns the backup folder, or null when no old file had to be saved.
-    public static string? Apply(SetupPlan plan, string root, DateTime now)
+    public static string? Apply(SetupPlan plan, string root, DateTime now, string? configNote = null)
     {
         var stamp = now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
         var backup = BackupFolder + "/setup-" + stamp;
@@ -127,6 +127,7 @@ static class SetupService
 
         var log = new StringBuilder();
         log.Append(now.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)).Append("  ").Append(plan.Title).Append(" (").Append(plan.Id).Append(")\n");
+        if (configNote != null) log.Append("  ").Append(configNote).Append('\n');
         foreach (var line in Describe(plan)) log.Append("  ").Append(line).Append('\n');
         if (old.Count > 0) log.Append("  старі файли: ").Append(backup).Append('\n');
         File.AppendAllText(Path.Combine(root, LogFile), log.Append('\n').ToString());
