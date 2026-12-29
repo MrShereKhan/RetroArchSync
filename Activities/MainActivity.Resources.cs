@@ -5,6 +5,7 @@ namespace RetroArchSync;
 public partial class MainActivity
 {
     CancellationTokenSource? resourceCancellation;
+    bool resourcePrompt;
 
     async Task DownloadCovers()
     {
@@ -16,6 +17,16 @@ public partial class MainActivity
             Toast.MakeText(this, "Надай доступ до папки в налаштуваннях SMB.", ToastLength.Long)?.Show();
             return;
         }
+        if (resourcePrompt) return;
+        resourcePrompt = true;
+        try
+        {
+            if (!await PixelDialog.Confirm(this, menuBlurBitmap, "Завантажити обкладинки?",
+                "Апка знайде на GitHub обкладинки для ігор, у яких їх ще немає. Обкладинки, що вже є на ТВ, не зміняться.\n\nКнопка «Назад» зупиняє завантаження.",
+                "Завантажити", "Скасувати")) return;
+        }
+        finally { resourcePrompt = false; }
+        if (IsDestroyed || resourceCancellation != null) return;
         var cancellation = new CancellationTokenSource();
         resourceCancellation = cancellation;
         void Show(string text) { if (homeStatus != null) homeStatus.Text = text; }
