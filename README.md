@@ -9,7 +9,8 @@ Android TV app for Homatics Box R 4K Plus to launch RetroArch and manage configu
 - Open the RetroArch start screen after an install or update, so it can request storage access and unpack its assets.
 - Select the local config directory and browse SMB for a `.cfg` file using the TV file browser.
 - Edit and test SMB connection settings in the app.
-- Choose a destination folder on the TV, then select platforms from SMB's `ROMs` folder to copy. Existing files of the same size are skipped.
+- Sync the selected platforms from SMB's `ROMs` and `Covers` folders (`ROMs/NES`, `Covers/NES`). The app compares SMB with the TV, shows the changes and asks before it removes games that are no longer on SMB. Saves are never touched.
+- Write the RetroArch playlist for NES, SNES, MegaDrive and PS1, so no scan is needed. NES games use FCEUmm. The previous playlist is kept as `.lpl.bak`.
 - Show the backgrounds as a screensaver after 45 seconds without input. Any button returns to the menu.
 - Download box art for the games in RetroArch playlists from [libretro-thumbnails](https://github.com/libretro-thumbnails) on GitHub, and copy the app backgrounds to `RetroArch/wallpapers` for the RetroArch menu. Existing files are skipped.
 - Copying shaders and overlays is planned.

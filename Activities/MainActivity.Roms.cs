@@ -1,6 +1,7 @@
 using Android.Graphics;
 using Android.Views;
 using Android.Widget;
+using Path = System.IO.Path;
 
 namespace RetroArchSync;
 
@@ -15,6 +16,14 @@ public partial class MainActivity
         romScreenVisible = true;
         romDestinationConfirmed = false;
         mainControls.Clear();
+        // The folder is asked for once. Later it can be changed with "Папка ТВ".
+        if (OperatingSystem.IsAndroidVersionAtLeast(30) && Android.OS.Environment.IsExternalStorageManager
+            && Directory.Exists(preferences.RomDirectory))
+        {
+            romDestinationConfirmed = true;
+            _ = ShowRomPlatforms();
+            return;
+        }
         OpenRomDirectoryPicker(false);
     }
 
@@ -45,7 +54,7 @@ public partial class MainActivity
         var panel = new FrameLayout(this) { Background = PixelPanel(Color.Rgb(13, 25, 44), Color.Rgb(99, 147, 185)) };
         Place(root, panel, .04f, .035f, .92f, .93f);
         var width = Resources?.DisplayMetrics?.WidthPixels ?? 1;
-        var title = new PixelTextView(this, "Платформи ROM", Color.Rgb(255, 250, 235), (int)(width * .039f));
+        var title = new PixelTextView(this, "Синхронізація ігор", Color.Rgb(255, 250, 235), (int)(width * .039f));
         Place(root, title, .065f, .055f, .65f, .065f);
         var destination = new PixelTextView(this, preferences.RomDirectory, Color.Rgb(135, 244, 189), (int)(width * .022f));
         destination.Ellipsize = Android.Text.TextUtils.TruncateAt.Middle;
@@ -64,10 +73,10 @@ public partial class MainActivity
             if (rows.TryGetValue(name, out var label)) label.Text = (selected.Contains(name) ? "[x]  " : "[ ]  ") + name;
         }
         FrameLayout? copy = null;
-        copy = BrowserAction(root, "Копіювати", .72f, .205f, () =>
+        copy = BrowserAction(root, "Порівняти", .72f, .205f, () =>
         {
             if (selected.Count == 0) return;
-            _ = CopySelectedRoms(selected.ToArray(), status, copy!);
+            _ = SyncSelectedPlatforms(selected.ToArray(), status, copy!);
         }, false);
         void UpdateCopy()
         {
@@ -144,7 +153,7 @@ public partial class MainActivity
         }
     }
 
-    async Task CopySelectedRoms(string[] platforms, TextView status, FrameLayout copy)
+    async Task SyncSelectedPlatforms(string[] platforms, TextView status, FrameLayout button)
     {
         if (romCopyCancellation != null || !romDestinationConfirmed) return;
         if (!OperatingSystem.IsAndroidVersionAtLeast(30) || !Android.OS.Environment.IsExternalStorageManager)
@@ -152,25 +161,87 @@ public partial class MainActivity
             RequestRomStorageAccess();
             return;
         }
+        // The config folder is RetroArch/config, so its parent is the RetroArch folder.
+        var config = preferences.LoadDestination();
+        var root = Path.GetDirectoryName(config.NormalizedDirectory);
+        if (string.IsNullOrEmpty(root))
+        {
+            status.Text = "Спершу вибери папку конфіга в налаштуваннях SMB.";
+            return;
+        }
         var cancellation = new CancellationTokenSource();
         romCopyCancellation = cancellation;
-        copy.Enabled = false;
-        status.Text = "Підготовка… Назад зупиняє копіювання.";
+        button.Enabled = false;
+        status.Text = "Порівнюю SMB і ТВ…";
+        var changed = false;
         try
         {
             var connection = preferences.LoadSmb();
             var destination = preferences.RomDirectory;
-            var result = await Task.Run(() => SmbClientService.CopyRoms(connection, platforms, destination, p =>
-                RunOnUiThread(() => status.Text = $"{p.Copied} скопійовано, {p.Skipped} пропущено · {p.File} · {p.Bytes / 1024} / {p.Size / 1024} КБ"), cancellation.Token));
-            status.Text = $"Готово. Скопійовано {result.Copied}, пропущено {result.Skipped}.";
+            var package = FindRetroArch()?.PackageName;
+            var plans = await Task.Run(() =>
+            {
+                using var remote = new SmbFiles(connection);
+                return LibrarySync.Compare(remote, platforms, destination, root, cancellation.Token);
+            });
+            cancellation.Token.ThrowIfCancellationRequested();
+            if (IsDestroyed) return;
+            if (plans.All(p => p.Empty)) { status.Text = "Усе вже синхронізовано."; return; }
+
+            var hasExtra = plans.Any(p => p.Extra.Count > 0);
+            string[] options = hasExtra ? ["Синхронізувати", "Лише додати", "Назад"] : ["Синхронізувати", "Назад"];
+            var choice = await PixelDialog.Choose(this, menuBlurBitmap, "Синхронізувати ігри?", DescribeSync(plans), options);
+            if (choice < 0 || choice == options.Length - 1) { status.Text = "Нічого не змінено."; return; }
+
+            status.Text = "Підготовка… Назад зупиняє копіювання.";
+            await Task.Run(() =>
+            {
+                using var remote = new SmbFiles(connection);
+                LibrarySync.Apply(remote, plans, hasExtra && choice == 0, root, package, p => RunOnUiThread(() =>
+                {
+                    if (romCopyCancellation == cancellation)
+                        status.Text = $"{p.Done} з {p.Total} · {p.File} · {p.Bytes / 1024} / {p.Size / 1024} КБ";
+                }), cancellation.Token);
+            });
+            changed = true;
+            status.Text = "Готово. Ігри на ТВ оновлено.";
         }
-        catch (OperationCanceledException) { status.Text = "Копіювання зупинено."; }
-        catch (Exception ex) { status.Text = ex is SmbUserException ? ex.Message : "Помилка копіювання. Перевір місце й доступ до папки."; }
+        catch (System.OperationCanceledException) { status.Text = "Зупинено. Старі файли не видалено."; }
+        catch (Exception ex)
+        {
+            Android.Util.Log.Warn("RetroArchSync", "Library: " + (ex is SmbUserException smb ? smb.Diagnostic : ex.GetType().Name));
+            status.Text = ex is SmbUserException ? ex.Message : "Помилка синхронізації. Перевір місце й доступ до папки.";
+        }
         finally
         {
             romCopyCancellation = null;
             cancellation.Dispose();
-            copy.Enabled = true;
+            button.Enabled = true;
         }
+
+        // A running RetroArch keeps the old playlist in memory until it restarts.
+        if (!changed || IsDestroyed || !config.Valid || !File.Exists(config.FullPath)) return;
+        if (await PixelDialog.Confirm(this, menuBlurBitmap, "Готово. Відкрити RetroArch?",
+            "Якщо RetroArch уже відкритий, він перезапуститься, щоб показати новий список. Незбережений прогрес гри зникне.",
+            "Відкрити", "Пізніше") && !OpenRetroArchSetupIfNeeded())
+            RestartRetroArch(config.FullPath, File.ReadAllBytes(config.FullPath));
+    }
+
+    static string DescribeSync(List<PlatformPlan> plans)
+    {
+        var text = new System.Text.StringBuilder();
+        foreach (var plan in plans)
+        {
+            text.Append(plan.Platform).Append(": ");
+            if (plan.Empty) { text.AppendLine("без змін"); continue; }
+            text.AppendLine($"нових ігор {plan.Games.Count}, обкладинок {plan.Covers.Count}, зайвих на ТВ {plan.Extra.Count}");
+            if (plan.PlaylistChanges) text.AppendLine("Список у RetroArch буде оновлено.");
+        }
+        var extra = plans.SelectMany(p => p.Extra.Select(f => p.Platform + "/" + Path.GetRelativePath(p.Folder, f))).ToList();
+        if (extra.Count == 0) return text.ToString();
+        text.AppendLine().AppendLine("«Синхронізувати» видалить із ТВ ігри, яких немає на SMB. Збереження лишаться, але гра з новою назвою старих не побачить.")
+            .AppendLine().AppendLine("Зайві (вгору, щоб гортати):");
+        foreach (var name in extra) text.AppendLine(name);
+        return text.ToString();
     }
 }

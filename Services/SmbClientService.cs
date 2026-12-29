@@ -10,7 +10,7 @@ sealed class SmbUserException : Exception
     public SmbUserException(string message, string diagnostic) : base(message) => Diagnostic = diagnostic;
 }
 
-static partial class SmbClientService
+static class SmbClientService
 {
     public static List<(string Name, bool Folder)> ListDirectory(SmbConnection connection, string path)
     {
@@ -53,7 +53,7 @@ static partial class SmbClientService
         finally { client.Logoff(); client.Disconnect(); }
     }
 
-    static SmbUserException SmbFailure(string stage, NTStatus code)
+    internal static SmbUserException SmbFailure(string stage, NTStatus code)
     {
         var message = (stage, code.ToString()) switch
         {

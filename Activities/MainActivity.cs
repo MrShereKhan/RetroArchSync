@@ -32,8 +32,8 @@ public partial class MainActivity : Activity
     SmbConnection? checkingConnection;
     View? preferredFocus;
     readonly List<PixelMenuButton> mainControls = new();
-    static readonly string[] HomeTitles = { "Запустити", "Оновити конфіг", "Копіювати ROM-и", "Ресурси RetroArch", "Налаштування SMB" };
-    static readonly string[] HomeSubtitles = { "З конфігом на ТВ", "З SMB та запуск", "Ігри з SMB", "Обкладинки й фони" };
+    static readonly string[] HomeTitles = { "Запустити", "Оновити конфіг", "Синхронізувати ігри", "Ресурси RetroArch", "Налаштування SMB" };
+    static readonly string[] HomeSubtitles = { "З конфігом на ТВ", "З SMB та запуск", "Ігри й обкладинки", "Фони та GitHub" };
     int menuTitleSize, menuSubtitleSize;
     readonly string[] homeBackgrounds =
     {
