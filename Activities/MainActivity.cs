@@ -33,7 +33,7 @@ public partial class MainActivity : Activity
     View? preferredFocus;
     readonly List<PixelMenuButton> mainControls = new();
     static readonly string[] HomeTitles = { "Запустити", "Оновити конфіг", "Синхронізувати ігри", "Ресурси RetroArch", "Налаштування SMB" };
-    static readonly string[] HomeSubtitles = { "З конфігом на ТВ", "З SMB та запуск", "Ігри й обкладинки", "Фони та GitHub" };
+    static readonly string[] HomeSubtitles = { "З конфігом на ТВ", "З SMB та запуск", "Ігри й обкладинки", "Обкладинки з GitHub" };
     int menuTitleSize, menuSubtitleSize;
     readonly string[] homeBackgrounds =
     {
@@ -285,7 +285,7 @@ public partial class MainActivity : Activity
         AddMenuButton(root, HomeTitles[0], Resource.Drawable.ic_menu_launch, .055f, .225f, .435f, .225f, LaunchWithLocalConfig, subtitle: HomeSubtitles[0]);
         AddMenuButton(root, HomeTitles[1], Resource.Drawable.ic_menu_config, .51f, .225f, .435f, .225f, () => _ = UpdateConfigAndLaunch(), subtitle: HomeSubtitles[1]);
         AddMenuButton(root, HomeTitles[2], Resource.Drawable.ic_menu_roms, .055f, .47f, .435f, .225f, BeginRomSetup, subtitle: HomeSubtitles[2]);
-        AddMenuButton(root, HomeTitles[3], Resource.Drawable.ic_menu_resources, .51f, .47f, .435f, .225f, () => _ = CopyResources(), subtitle: HomeSubtitles[3]);
+        AddMenuButton(root, HomeTitles[3], Resource.Drawable.ic_menu_resources, .51f, .47f, .435f, .225f, () => _ = DownloadCovers(), subtitle: HomeSubtitles[3]);
         AddMenuButton(root, HomeTitles[4], Resource.Drawable.ic_menu_smb, .30f, .72f, .40f, .105f, () => BuildSmbSettings(), compact: true);
         homeStatus = CreateSmbStatusView();
         Place(root, homeStatus, .09f, .87f, .82f, .075f);
