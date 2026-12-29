@@ -65,7 +65,7 @@ static class ThumbnailService
             ? value.GetString() ?? "" : "";
 
     // RetroArch looks for thumbnails with these characters replaced.
-    static string FileName(string label) => Regex.Replace(label, "[&*/:`<>?\\\\|\"]", "_") + ".png";
+    public static string FileName(string label) => Regex.Replace(label, "[&*/:`<>?\\\\|\"]", "_") + ".png";
 
     // Tries the exact label first, then the same title from the common regions.
     static async Task<byte[]?> Find(string system, string label, CancellationToken cancellation)

@@ -74,6 +74,22 @@ static class PlaylistService
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
 
+    // Games with a known core. A game without its own core uses the one from the playlist.
+    public static List<(string Path, string Label, string CorePath)> ReadGames(string playlist)
+    {
+        var games = new List<(string, string, string)>();
+        if (Read(playlist) is not { } current) return games;
+        using var json = JsonDocument.Parse(File.ReadAllBytes(playlist));
+        foreach (var item in json.RootElement.GetProperty("items").EnumerateArray())
+        {
+            string path = Text(item, "path"), label = Text(item, "label"), core = Text(item, "core_path");
+            if (core is "" or Detect) core = current.CorePath;
+            if (path.Length == 0 || core == Detect) continue;
+            games.Add((path, label.Length > 0 ? label : Path.GetFileNameWithoutExtension(path), core));
+        }
+        return games;
+    }
+
     static Current? Read(string path)
     {
         if (!File.Exists(path)) return null;

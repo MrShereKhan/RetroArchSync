@@ -19,6 +19,24 @@ sealed record RetroSystem(string Name, string[] Extensions, string? CoreFile = n
         "chd", "cue", "pbp", "m3u", "iso", "img", "zip", "7z"
     };
 
+    static readonly Dictionary<string, string> ShortNames = new()
+    {
+        ["MegaDrive"] = "Mega Drive", ["PS1"] = "PlayStation"
+    };
+
+    // The name shown above the games, for example "NES".
+    public static string ShortName(string system)
+    {
+        var platform = Known.FirstOrDefault(k => k.Value.Name == system).Key;
+        return platform == null ? system : ShortNames.GetValueOrDefault(platform, platform);
+    }
+
+    public static int Order(string system)
+    {
+        var index = Known.Values.ToList().FindIndex(s => s.Name == system);
+        return index < 0 ? int.MaxValue : index;
+    }
+
     public static RetroSystem? Find(string platform) => Known.GetValueOrDefault(platform);
 
     public static bool IsGameFile(string path) => GameFiles.Contains(Extension(path));

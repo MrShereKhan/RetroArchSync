@@ -32,8 +32,9 @@ public partial class MainActivity : Activity
     SmbConnection? checkingConnection;
     View? preferredFocus;
     readonly List<PixelMenuButton> mainControls = new();
-    static readonly string[] HomeTitles = { "Запустити", "Оновити конфіг", "Синхронізувати ігри", "Ресурси RetroArch", "Налаштування SMB" };
-    static readonly string[] HomeSubtitles = { "З конфігом на ТВ", "З SMB та запуск", "Ігри й обкладинки", "Фони та GitHub" };
+    const int HomeControls = 6, RetroArchControl = 4;
+    static readonly string[] HomeTitles = { "Ігри", "Оновити конфіг", "Синхронізувати ігри", "Ресурси RetroArch", "Меню RetroArch", "Налаштування SMB" };
+    static readonly string[] HomeSubtitles = { "Вибрати й грати", "З SMB та запуск", "Ігри й обкладинки", "Фони та GitHub" };
     int menuTitleSize, menuSubtitleSize;
     readonly string[] homeBackgrounds =
     {
@@ -48,7 +49,6 @@ public partial class MainActivity : Activity
     };
     int activeControl;
     int? pendingHomeFocus;
-    int lastColumn;
     bool downChangedBackground;
     bool upChangedBackground;
     int backgroundIndex;
@@ -71,7 +71,7 @@ public partial class MainActivity : Activity
         Window?.SetFlags(WindowManagerFlags.KeepScreenOn, WindowManagerFlags.KeepScreenOn);
         preferences = new AppSettings(this);
         if (int.TryParse(preferences.GetFocus("home"), out var savedFocus))
-            activeControl = Math.Clamp(savedFocus, 0, 4);
+            activeControl = Math.Clamp(savedFocus, 0, HomeControls - 1);
         backgroundIndex = Math.Clamp(preferences.BackgroundIndex, 0, homeBackgrounds.Length - 1);
         try { tone = new Android.Media.ToneGenerator(Android.Media.Stream.Music, 48); } catch { }
         BuildHome();
@@ -133,6 +133,7 @@ public partial class MainActivity : Activity
         preferredFocus?.PostDelayed(() => preferredFocus?.RequestFocus(), 500);
         if (preferences != null) _ = CheckSmbAccess();
         ContinueRestart();
+        ContinueGame();
         StartIdleWatch();
     }
 
@@ -160,8 +161,25 @@ public partial class MainActivity : Activity
         return HandleMenuKey(key) || mapped != null;
     }
 
+    // The home buttons form three rows of two. Buttons that are not available are skipped.
+    int HomeNeighbor(Keycode key)
+    {
+        int row = activeControl / 2, column = activeControl % 2;
+        if (key is Keycode.DpadLeft or Keycode.DpadRight)
+        {
+            var side = row * 2 + (key == Keycode.DpadLeft ? 0 : 1);
+            return mainControls[side].Enabled ? side : activeControl;
+        }
+        var step = key == Keycode.DpadUp ? -1 : 1;
+        for (row += step; row >= 0 && row < HomeControls / 2; row += step)
+            foreach (var index in new[] { row * 2 + column, row * 2 + 1 - column })
+                if (mainControls[index].Enabled) return index;
+        return activeControl;
+    }
+
     bool HandleMenuKey(KeyEvent e)
     {
+        if (gameView != null) return HandleGamesKey(e);
         // The remote changes the background when Up or Down is held, so it moves on release. A gamepad has L and R for that.
         var remote = !Gamepad.IsSource(e);
         if (!settingsVisible && e.Action == KeyEventActions.Down &&
@@ -175,7 +193,7 @@ public partial class MainActivity : Activity
             return true;
         }
 
-        if (!settingsVisible && mainControls.Count == 5 && remote && e.KeyCode == Keycode.DpadUp)
+        if (!settingsVisible && mainControls.Count == HomeControls && remote && e.KeyCode == Keycode.DpadUp)
         {
             if (e.Action == KeyEventActions.Down)
             {
@@ -190,12 +208,12 @@ public partial class MainActivity : Activity
             if (e.Action == KeyEventActions.Up)
             {
                 if (!upChangedBackground && !e.IsCanceled)
-                    SelectMainControl(activeControl switch { 2 => 0, 3 => 1, 4 => 2 + lastColumn, _ => activeControl }, true);
+                    SelectMainControl(HomeNeighbor(Keycode.DpadUp), true);
                 return true;
             }
         }
 
-        if (!settingsVisible && mainControls.Count == 5 && remote && e.KeyCode == Keycode.DpadDown)
+        if (!settingsVisible && mainControls.Count == HomeControls && remote && e.KeyCode == Keycode.DpadDown)
         {
             if (e.Action == KeyEventActions.Down)
             {
@@ -210,7 +228,7 @@ public partial class MainActivity : Activity
             if (e.Action == KeyEventActions.Up)
             {
                 if (!downChangedBackground && !e.IsCanceled)
-                    SelectMainControl(activeControl switch { 0 => 2, 1 => 3, 2 or 3 => 4, _ => activeControl }, true);
+                    SelectMainControl(HomeNeighbor(Keycode.DpadDown), true);
                 return true;
             }
         }
@@ -229,15 +247,15 @@ public partial class MainActivity : Activity
             }
         }
 
-        if (!settingsVisible && mainControls.Count == 5 && e.Action == KeyEventActions.Down)
+        if (!settingsVisible && mainControls.Count == HomeControls && e.Action == KeyEventActions.Down)
         {
             int next = activeControl;
             switch (e.KeyCode)
             {
-                case Keycode.DpadLeft: next = activeControl switch { 1 => 0, 3 => 2, _ => activeControl }; break;
-                case Keycode.DpadRight: next = activeControl switch { 0 => 1, 2 => 3, _ => activeControl }; break;
-                case Keycode.DpadUp: next = activeControl switch { 2 => 0, 3 => 1, 4 => 2 + lastColumn, _ => activeControl }; break;
-                case Keycode.DpadDown: next = activeControl switch { 0 => 2, 1 => 3, 2 or 3 => 4, _ => activeControl }; break;
+                case Keycode.DpadLeft: next = HomeNeighbor(Keycode.DpadLeft); break;
+                case Keycode.DpadRight: next = HomeNeighbor(Keycode.DpadRight); break;
+                case Keycode.DpadUp: next = HomeNeighbor(Keycode.DpadUp); break;
+                case Keycode.DpadDown: next = HomeNeighbor(Keycode.DpadDown); break;
                 case Keycode.DpadCenter:
                 case Keycode.Enter:
                 case Keycode.NumpadEnter:
@@ -270,8 +288,8 @@ public partial class MainActivity : Activity
     {
         romScreenVisible = false;
         EnsureDirectConfigDirectory();
-        pendingHomeFocus = int.TryParse(preferences.GetFocus("home"), out var saved) && saved is >= 0 and < 5
-            ? saved : Math.Clamp(activeControl, 0, 4);
+        pendingHomeFocus = int.TryParse(preferences.GetFocus("home"), out var saved) && saved is >= 0 and < HomeControls
+            ? saved : Math.Clamp(activeControl, 0, HomeControls - 1);
         settingsVisible = false;
         settingsRoot = null;
         status = null!;
@@ -282,11 +300,12 @@ public partial class MainActivity : Activity
         var textWidth = (int)(screenWidth * .28f);
         menuTitleSize = PixelTextView.FitMenuSize(this, HomeTitles, (int)(screenWidth * .043f), textWidth, (int)(screenWidth * .05f));
         menuSubtitleSize = PixelTextView.FitMenuSize(this, HomeSubtitles, (int)(screenWidth * .026f), textWidth, (int)(screenWidth * .033f));
-        AddMenuButton(root, HomeTitles[0], Resource.Drawable.ic_menu_launch, .055f, .225f, .435f, .225f, LaunchWithLocalConfig, subtitle: HomeSubtitles[0]);
+        AddMenuButton(root, HomeTitles[0], Resource.Drawable.ic_menu_launch, .055f, .225f, .435f, .225f, () => _ = OpenGames(), subtitle: HomeSubtitles[0]);
         AddMenuButton(root, HomeTitles[1], Resource.Drawable.ic_menu_config, .51f, .225f, .435f, .225f, () => _ = UpdateConfigAndLaunch(), subtitle: HomeSubtitles[1]);
         AddMenuButton(root, HomeTitles[2], Resource.Drawable.ic_menu_roms, .055f, .47f, .435f, .225f, BeginRomSetup, subtitle: HomeSubtitles[2]);
         AddMenuButton(root, HomeTitles[3], Resource.Drawable.ic_menu_resources, .51f, .47f, .435f, .225f, () => _ = CopyResources(), subtitle: HomeSubtitles[3]);
-        AddMenuButton(root, HomeTitles[4], Resource.Drawable.ic_menu_smb, .30f, .72f, .40f, .105f, () => BuildSmbSettings(), compact: true);
+        AddMenuButton(root, HomeTitles[4], Resource.Drawable.ic_menu_launch, .055f, .72f, .435f, .105f, LaunchWithLocalConfig, compact: true);
+        AddMenuButton(root, HomeTitles[5], Resource.Drawable.ic_menu_smb, .51f, .72f, .435f, .105f, () => BuildSmbSettings(), compact: true);
         homeStatus = CreateSmbStatusView();
         Place(root, homeStatus, .09f, .87f, .82f, .075f);
         preferredFocus = mainControls[0];
@@ -311,7 +330,6 @@ public partial class MainActivity : Activity
                 pendingHomeFocus = null;
                 preferences.SaveFocus("home", index.ToString());
             }
-            if (index < 4) lastColumn = index % 2;
             PlayTone(Android.Media.Tone.PropBeep, 45);
         };
         button.Click += (_, _) => { PlayTone(Android.Media.Tone.PropBeep2, 65); action(); };
@@ -321,7 +339,8 @@ public partial class MainActivity : Activity
     void RefreshConfigAvailability()
     {
         configFolderReady = HasConfigFolderAccess();
-        if (mainControls.Count != 5 || settingsVisible) return;
+        if (mainControls.Count != HomeControls || settingsVisible) return;
+        SetMenuAvailable(0, HasDirectConfigAccess());
         SetMenuAvailable(1, smbStatusAvailable == true && configFileReady && configFolderReady);
         SetMenuAvailable(2, smbStatusAvailable == true);
         SetMenuAvailable(3, HasDirectConfigAccess());
@@ -336,8 +355,8 @@ public partial class MainActivity : Activity
 
     void RestoreHomeFocus()
     {
-        if (settingsVisible || mainControls.Count != 5 || pendingHomeFocus is not int index) return;
-        var target = mainControls[index].Enabled ? mainControls[index] : mainControls[0];
+        if (settingsVisible || mainControls.Count != HomeControls || pendingHomeFocus is not int index) return;
+        var target = mainControls[index].Enabled ? mainControls[index] : mainControls[RetroArchControl];
         preferredFocus = target;
         target.Post(() =>
         {
@@ -354,8 +373,8 @@ public partial class MainActivity : Activity
         button.Alpha = available ? 1f : .45f;
         if (!available && activeControl == index)
         {
-            activeControl = 0;
-            preferredFocus = mainControls[0];
+            activeControl = RetroArchControl;
+            preferredFocus = mainControls[RetroArchControl];
             preferredFocus.RequestFocus();
         }
     }
@@ -420,7 +439,7 @@ public partial class MainActivity : Activity
     {
         backgroundIndex = (backgroundIndex + direction + homeBackgrounds.Length) % homeBackgrounds.Length;
         preferences.BackgroundIndex = backgroundIndex;
-        if (mainControls.Count == 5) BuildHome();
+        if (mainControls.Count == HomeControls) BuildHome();
         else ShowLayeredScreen(NewLayeredScreen(homeBackgrounds[backgroundIndex]));
     }
 
@@ -458,13 +477,7 @@ public partial class MainActivity : Activity
 
     void SelectMainControl(int index, bool playSound)
     {
-        if (mainControls.Count != 5) return;
-        if (!mainControls[index].Enabled)
-        {
-            if (index is 2 or 3 && activeControl is 0 or 1) index = 4;
-            else if (index is 2 or 3 && activeControl == 4) index = lastColumn;
-            else return;
-        }
+        if (mainControls.Count != HomeControls) return;
         if (!mainControls[index].Enabled) return;
         if (index == activeControl && mainControls[index].HasFocus) return;
         mainControls[index].RequestFocus();
@@ -505,6 +518,7 @@ public partial class MainActivity : Activity
     {
         if (screensaver != null) { HideScreensaver(); return true; }
         if (browserVisible) { BrowserBack(); return true; }
+        if (gameView != null) { CloseGames(); return true; }
         if (romScreenVisible)
         {
             if (romCopyCancellation != null) { romCopyCancellation.Cancel(); return true; }

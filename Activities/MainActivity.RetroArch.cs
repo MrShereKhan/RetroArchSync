@@ -48,7 +48,7 @@ public partial class MainActivity
             return;
         }
         if (OpenRetroArchSetupIfNeeded()) return;
-        LaunchRetroArch(destination.FullPath);
+        if (LaunchRetroArch(destination.FullPath)) openedInRetroArch ??= "";
     }
 
     // RetroArch requests storage access and unpacks its assets only from its own start screen.
@@ -73,7 +73,7 @@ public partial class MainActivity
             intent.AddFlags(ActivityFlags.NewTask);
             StartActivity(intent);
             preferences.RetroArchUpdateTime = info.LastUpdateTime;
-            Toast.MakeText(this, "Перший запуск RetroArch. Дозволь доступ до файлів, дочекайся іконок, вийди через Quit і натисни «Запустити» ще раз.", ToastLength.Long)?.Show();
+            Toast.MakeText(this, "Перший запуск RetroArch. Дозволь доступ до файлів, дочекайся іконок, вийди через Quit і повтори запуск.", ToastLength.Long)?.Show();
             return true;
         }
         catch (Exception ex)
@@ -88,7 +88,7 @@ public partial class MainActivity
     // Passes the same parameters as RetroArch's own start screen, but with our config.
     // A LIBRETRO value that differs from the running session makes RetroArch exit,
     // so it is added only when a restart is wanted.
-    bool LaunchRetroArch(string configPath, bool restart = false)
+    bool LaunchRetroArch(string configPath, bool restart = false, Game? game = null)
     {
         try
         {
@@ -111,6 +111,12 @@ public partial class MainActivity
             intent.PutExtra("SDCARD", UsesLegacyStorage(info) ? shared : external);
             intent.PutExtra("EXTERNAL", external);
             if (restart) intent.PutExtra("LIBRETRO", info.DataDir + preferences.NextRestartCoreSuffix());
+            if (game != null)
+            {
+                // The same game returns to the running session. Another one makes RetroArch exit.
+                intent.PutExtra("ROM", game.Path);
+                intent.PutExtra("LIBRETRO", game.CorePath);
+            }
             intent.AddFlags(ActivityFlags.NewTask);
             StartActivity(intent);
             return true;

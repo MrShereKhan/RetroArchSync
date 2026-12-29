@@ -4,7 +4,8 @@ Android TV app for Homatics Box R 4K Plus to launch RetroArch and manage configu
 
 ## Current features
 
-- Launch RetroArch with the config stored on the TV. RetroArch saves its changes to the same file.
+- Browse the games on the TV by cover and start one directly in RetroArch. Left and Right choose a game, L and R (or Up and Down) change the console. The list comes from the RetroArch playlists.
+- Open the RetroArch menu with the config stored on the TV. RetroArch saves its changes to the same file.
 - Replace that config with the SMB version on request. The previous file is kept in `backups` (last 5), and a running RetroArch is restarted.
 - Open the RetroArch start screen after an install or update, so it can request storage access and unpack its assets.
 - Select the local config directory and browse SMB for a `.cfg` file using the TV file browser.
@@ -46,3 +47,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for branch names and commit messages.
 ## Font credit
 
 BoldPixels by Yūki (@yukipixels) is included under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The font file is unmodified. See [the license](Assets/Fonts/LICENSE-BoldPixels.txt).
+
+Bungee by David Jonathan Ross is included under the SIL Open Font License 1.1. See [the license](Assets/Fonts/LICENSE-Bungee.txt).
