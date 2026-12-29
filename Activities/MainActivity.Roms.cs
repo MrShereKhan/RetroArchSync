@@ -203,6 +203,8 @@ public partial class MainActivity
                         status.Text = $"{p.Done} з {p.Total} · {p.File} · {p.Bytes / 1024} / {p.Size / 1024} КБ";
                 }), cancellation.Token);
             });
+            status.Text = "Готую фони меню…";
+            await TryPrepareMenuBackgrounds(root);
             changed = true;
             status.Text = "Готово. Ігри на ТВ оновлено.";
         }

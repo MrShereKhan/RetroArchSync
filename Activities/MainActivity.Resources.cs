@@ -79,11 +79,62 @@ public partial class MainActivity
             finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }
         foreach (var asset in homeBackgrounds) Copy(asset, Path.GetFileName(asset));
+        foreach (var (asset, name) in PlaylistBackgrounds(root)) Copy(asset, name);
+        PrepareMenuBackgrounds(root, cancellation);
+    }
+
+    IEnumerable<(string Asset, string Name)> PlaylistBackgrounds(string root)
+    {
         var order = 0;
         foreach (var playlist in ThumbnailService.ReadPlaylists(root).Select(p => Path.GetFileNameWithoutExtension(p)!).Order(StringComparer.Ordinal))
         {
             var index = ConsoleBackgrounds.TryGetValue(playlist, out var chosen) ? chosen : order++ % (homeBackgrounds.Length - 1) + 1;
-            Copy(homeBackgrounds[index], playlist + ".png");
+            yield return (homeBackgrounds[index], playlist + ".png");
         }
     }
+
+    // RetroArch blends a dimmed wallpaper with the running game, so the game shows through the menu text.
+    // Pictures that are already dark can be drawn opaque and keep the text readable.
+    void PrepareMenuBackgrounds(string root, CancellationToken cancellation)
+    {
+        var folder = Path.Combine(root, "wallpapers-dark");
+        Directory.CreateDirectory(folder);
+        foreach (var (asset, name) in PlaylistBackgrounds(root).Prepend((homeBackgrounds[1], Path.GetFileName(homeBackgrounds[1]))))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var target = Path.Combine(folder, name);
+            if (File.Exists(target)) continue;
+            using var input = Assets!.Open(asset);
+            using var source = Android.Graphics.BitmapFactory.DecodeStream(input) ?? throw new IOException("Не вдалося прочитати фон.");
+            using var dark = Android.Graphics.Bitmap.CreateBitmap(source.Width, source.Height, Android.Graphics.Bitmap.Config.Argb8888!)!;
+            using (var canvas = new Android.Graphics.Canvas(dark))
+            using (var paint = new Android.Graphics.Paint())
+            {
+                // 115 of 255 is the brightness the menu had before.
+                paint.SetColorFilter(new Android.Graphics.LightingColorFilter(Android.Graphics.Color.Rgb(115, 115, 115), 0));
+                canvas.DrawBitmap(source, 0, 0, paint);
+            }
+            var temporary = target + ".partial";
+            try
+            {
+                using (var output = File.Create(temporary))
+                    if (!dark.Compress(Android.Graphics.Bitmap.CompressFormat.Png!, 100, output)) throw new IOException("Не вдалося записати фон.");
+                File.Move(temporary, target, true);
+            }
+            finally
+            {
+                if (File.Exists(temporary)) File.Delete(temporary);
+                source.Recycle();
+                dark.Recycle();
+            }
+        }
+    }
+
+    // The config points to these pictures. Without them RetroArch still works, so a failure is only logged.
+    Task TryPrepareMenuBackgrounds(string? root) => Task.Run(() =>
+    {
+        if (string.IsNullOrEmpty(root)) return;
+        try { PrepareMenuBackgrounds(root, CancellationToken.None); }
+        catch (Exception ex) { Android.Util.Log.Warn("RetroArchSync", "Menu backgrounds: " + ex.GetType().Name); }
+    });
 }

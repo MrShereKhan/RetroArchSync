@@ -170,6 +170,12 @@ public partial class MainActivity
             var bytes = await Task.Run(() => SmbClientService.DownloadSmb(connection.Host, connection.Share,
                 connection.Path, connection.Username, connection.Password));
             var path = destination.FullPath;
+            if (HasDirectConfigAccess())
+            {
+                if (homeStatus != null) homeStatus.Text = "Готую фони меню…";
+                await TryPrepareMenuBackgrounds(Path.GetDirectoryName(destination.NormalizedDirectory));
+                RefreshConfigAvailability();
+            }
             if (File.Exists(path) && SameConfig(path, SHA256.HashData(bytes)))
             {
                 Toast.MakeText(this, "На ТВ уже та сама версія конфіга.", ToastLength.Short)?.Show();

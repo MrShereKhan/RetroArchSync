@@ -13,6 +13,7 @@ Android TV app for Homatics Box R 4K Plus to launch RetroArch and manage configu
 - Write the RetroArch playlist for NES, SNES, MegaDrive and PS1, so no scan is needed. NES games use FCEUmm. The previous playlist is kept as `.lpl.bak`.
 - Show the backgrounds as a screensaver after 45 seconds without input. Any button returns to the menu.
 - Download box art for the games in RetroArch playlists from [libretro-thumbnails](https://github.com/libretro-thumbnails) on GitHub, and copy the app backgrounds to `RetroArch/wallpapers` for the RetroArch menu. Existing files are skipped.
+- Write darkened menu backgrounds to `RetroArch/wallpapers-dark`. With `menu_wallpaper_opacity = "1.0"` a running game does not show through the menu.
 - Copying shaders and overlays is planned.
 
 ## Project structure
